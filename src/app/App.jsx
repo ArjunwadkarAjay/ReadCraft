@@ -10,6 +10,7 @@ import { LibraryView } from "./Library.jsx";
 import { ReaderView } from "./Reader.jsx";
 import { AddDialog, AskDialog, Menu, Toasts } from "./Overlays.jsx";
 import { Settings } from "./Settings.jsx";
+import { syncLine, useSync } from "./Connect.jsx";
 import { AgentTools } from "./AgentTools.jsx";
 import { Icon, IconBtn } from "./ui.jsx";
 
@@ -46,14 +47,16 @@ function ViewSwitch() {
 }
 
 function StoragePill() {
-  const st = useSettings().storage;
-  const targets = [st.github.repo && st.github.token && "GitHub", st.gdrive.clientId && "Drive"].filter(Boolean);
-  const label = [isDesktop ? t("store.pillDevice") : t("store.pillLocal"), ...targets].join(" + ");
-  const tip = targets.length ? t("store.pillSyncedTip") : t(storageKind === "indexeddb" ? "store.pillLocalTip" : "store.pillDeviceTip");
+  useSettings();
+  const sync = useSync();
+  const on = sync.target !== "local";
+  const where = sync.target === "gdrive" ? "Drive" : sync.target === "github" ? "GitHub" : isDesktop ? t("store.pillDevice") : t("store.pillLocal");
+  const tip = on ? syncLine(sync) : t(storageKind === "indexeddb" ? "store.pillLocalTip" : "store.pillDeviceTip");
+  const state = on ? { syncing: "busy", signin: "warn", error: "err", offline: "warn" }[sync.status] || (sync.pending ? "busy" : "ok") : "";
   return (
-    <button className={`storage-pill${targets.length ? " synced" : ""}`} id="storage-pill" data-tip={tip} data-tip-pos="bottom" data-tip-align="end" aria-label={`${label}. ${tip}`} onClick={() => openSettings("storage")}>
+    <button className={`storage-pill${on ? " synced" : ""}${state ? ` ${state}` : ""}`} id="storage-pill" data-tip={tip} data-tip-pos="bottom" data-tip-align="end" aria-label={`${where}. ${tip}`} onClick={() => openSettings("storage")}>
       <span className="dot" />
-      <span id="storage-label">{label}</span>
+      <span id="storage-label">{where}</span>
     </button>
   );
 }

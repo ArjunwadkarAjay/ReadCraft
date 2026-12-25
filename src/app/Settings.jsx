@@ -11,7 +11,8 @@ import { CORNERS, PALETTES } from "../ui/theme.js";
 import { formatBytes, hue } from "../ui/dom.js";
 import { app, busy, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { useBusy, useSettings } from "./hooks.js";
-import { clearAll, exportBackup, importBackup, syncTo } from "./actions.js";
+import { clearAll, exportBackup, importBackup } from "./actions.js";
+import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Field, Icon, IconBtn, Switch } from "./ui.jsx";
 
@@ -399,24 +400,16 @@ function Reading() {
 
 function Storage() {
   const [s, update] = useDraft();
-  const g = s.storage.github;
-  const d = s.storage.gdrive;
-  const set = (group, patch) => update((n) => Object.assign(n.storage[group], patch));
   const [usage, setUsage] = useState(null);
   const [rev, setRev] = useState(0);
-  const [syncing, runSync] = useBusy();
   const [exporting, runExport] = useBusy();
   useEffect(() => {
     local.usage().then(setUsage);
   }, [rev]);
   const pct = usage?.quota ? Math.max(1, Math.round((usage.used / usage.quota) * 100)) : 0;
-  const text = (key, group, k, hint, placeholder) => (
-    <Field label={t(key)} hint={hint}>
-      <input defaultValue={s.storage[group][k]} placeholder={placeholder} onBlur={(e) => set(group, { [k]: e.target.value.trim() })} />
-    </Field>
-  );
   return (
     <>
+      <StorageConnections />
       <section className="store-card local">
         <header>
           <Icon name={isDesktop ? "laptop" : "database"} size={22} />
@@ -482,60 +475,6 @@ function Storage() {
         </div>
       </section>
 
-      <details className="store-card" open={Boolean(g.repo)}>
-        <summary>
-          <Icon name="github" size={22} />
-          <div>
-            <strong>GitHub</strong>
-            <small>{g.repo ? `${g.repo}@${g.branch} · ${g.folder}/` : t("store.github.sub")}</small>
-          </div>
-          <span className={`status ${g.repo && g.token ? "ok" : g.repo ? "warn" : "off"}`}>
-            <i />
-            {g.repo && g.token ? t("store.syncReady") : g.repo ? t("store.readOnly") : t("store.notSet")}
-          </span>
-          <Icon name="chevronDown" size={18} className="chev" />
-        </summary>
-        <div className="grid2">
-          {text("store.repo", "github", "repo", "", "owner/repo")}
-          {text("store.branch", "github", "branch")}
-          {text("store.folder", "github", "folder", t("store.folderHint"))}
-          <Field label={t("store.token")} hint={t("store.tokenHint")}>
-            <Secret value={g.token} label={t("store.token")} onChange={(v) => set("github", { token: v })} />
-          </Field>
-        </div>
-        <div className="row">
-          <Switch checked={g.uploadPdfs} onChange={(v) => set("github", { uploadPdfs: v })} label={t("store.uploadPdfs")} />
-          <span className="spacer" />
-          <Btn className="primary" data-sync="github" icon="refresh" iconSize={16} label={t("store.syncNow")} disabled={!(g.repo && g.token)} loading={syncing} onClick={() => runSync(() => busy(() => syncTo("github"))).catch(() => {})} />
-        </div>
-      </details>
-
-      <details className="store-card" open={Boolean(d.apiKey || d.clientId)}>
-        <summary>
-          <Icon name="cloud" size={22} />
-          <div>
-            <strong>Google Drive</strong>
-            <small>{t("store.drive.sub")}</small>
-          </div>
-          <span className={`status ${d.clientId ? "ok" : d.apiKey ? "warn" : "off"}`}>
-            <i />
-            {d.clientId ? t("store.syncReady") : d.apiKey ? t("store.readOnly") : t("store.notSet")}
-          </span>
-          <Icon name="chevronDown" size={18} className="chev" />
-        </summary>
-        <div className="grid2">
-          <Field label={t("store.apiKey")} hint={t("store.apiKeyHint")}>
-            <Secret value={d.apiKey} label={t("store.apiKey")} onChange={(v) => set("gdrive", { apiKey: v })} />
-          </Field>
-          {text("store.clientId", "gdrive", "clientId", t("store.clientIdHint"))}
-          {text("store.driveFolder", "gdrive", "folderId", t("store.driveFolderHint"))}
-        </div>
-        <div className="row">
-          <Switch checked={d.uploadPdfs} onChange={(v) => set("gdrive", { uploadPdfs: v })} label={t("store.uploadPdfs")} />
-          <span className="spacer" />
-          <Btn className="primary" data-sync="gdrive" icon="refresh" iconSize={16} label={t("store.syncNow")} disabled={!d.clientId} loading={syncing} onClick={() => runSync(() => busy(() => syncTo("gdrive"))).catch(() => {})} />
-        </div>
-      </details>
     </>
   );
 }

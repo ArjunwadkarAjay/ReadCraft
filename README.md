@@ -6,7 +6,7 @@ It works on desktop, tablets and phones, and is designed so a desktop (Electron)
 
 ## What it does
 
-- **Read PDFs** with [pdf.js](https://github.com/mozilla/pdf.js), with highlight and selection overlays. Open them from your device, a URL, a public GitHub repo or Google Drive.
+- **Read PDFs** with [pdf.js](https://github.com/mozilla/pdf.js), with highlight and selection overlays. Open them from your device, a URL, a GitHub repo or your Google Drive.
 - **Explain**: rewrite a selection or a whole page at your level (like I'm 10, simple, student, expert), in your language.
 - **Translate** into 22 Indian languages (Sarvam Translate). Page translations are saved.
 - **Listen**: read aloud in 11 Indian languages (Sarvam Bulbul), with a live audio visualiser and a transcript that follows along. It can translate first and keep going page by page.
@@ -20,25 +20,26 @@ Everything lives in one app folder with four sections, matching the app's featur
 
 ```
 readcraft/
-  library/        your books and papers (make sub-folders, e.g. Papers/, Exam prep/)
-  knowledge/      notes per book
-  translations/   saved page translations
-  stories/        visual stories
-  library.json    folder structure and placements
+  library/        your books and papers, in your folders (e.g. Papers/, Exam prep/)
+  knowledge/      notes and summaries per book, as Markdown
+  translations/   saved page translations, as Markdown
+  stories/        visual stories: story.md plus the panel pictures
+  .readcraft/     app data (folder layout, per-book data) so other devices can restore it
 ```
 
 Make folders inside any section and move items with drag and drop (desktop) or the **⋯ → Move to** menu (everywhere).
-Syncing to GitHub or Google Drive mirrors this same tree.
 
-## Storage and backups
+## Storage: this device, Google Drive or GitHub
 
-- **Default: this browser (IndexedDB).** Nothing to set up; it works offline and needs no account.
-  The top bar shows **Local** so it's clear where data lives.
-  **Settings → Storage & data** shows usage, can ask the browser to keep the data persistent, and offers **Export backup / Import backup** (a single JSON file; API keys are never included) plus **Delete all local data**.
-  An import can replace everything or merge into the current library.
-- **GitHub**: set `owner/repo` and a folder. Public repos can be read without a token. To sync, add a fine-grained token with *Contents: read & write* on that repo; each sync is one commit, and an unchanged library makes no commit.
-- **Google Drive**: a browser API key opens files and folders shared as "Anyone with the link". To sync, add an OAuth client ID (scope `drive.file`).
-- **Desktop (later)**: the storage layer is a small backend contract, so an Electron build can store the library as real files instead of IndexedDB. See [`docs/desktop.md`](docs/desktop.md).
+- **Always: this device.** The library is kept in the browser (IndexedDB) or, in the desktop app, as files on the computer. It works offline and needs no account.
+  **Settings → Storage & data** shows usage, can ask the browser to keep the data persistent, and offers **Export backup / Import backup** (API keys are never included) plus **Delete all local data**.
+- **Connect Google Drive or GitHub** (Settings → Storage & data) by signing in. No keys to copy:
+  - **Google Drive**: *Sign in with Google*. ReadCraft makes a `readcraft` folder in your Drive and keeps the tree above in it, so you can browse it in Drive too. It asks only for the `drive.file` permission: it sees that folder and files you pick, never the rest of your Drive. **Add → Drive → Choose from Google Drive** picks PDFs from anywhere in your Drive (Google copies them into the library, nothing is uploaded from your device). **Change location** moves the folder.
+  - **GitHub**: *Sign in with GitHub*, then pick a repository or let ReadCraft create a private one. The tree goes in a folder of the repo (`readcraft/` by default) and each save is one commit. Without the sign-in helper, the same dialog walks you through a pre-filled fine-grained token instead.
+- Once connected, every change (a new book, a note, a summary, a translation, a story, a new folder, a move) is saved to its folder **automatically** a few seconds later. Moves are moves (the PDF isn't uploaded again) and deletes go to Drive's trash or a commit. The top bar shows the state: *Saving…*, *Saved*, or *Sign in again*.
+- On another device, connect the same account and location: the folders, books, notes, translations and stories come back, and PDFs download when you open them. Folders and PDFs you add directly in the repo (or in ReadCraft's Drive folder) show up too.
+
+Setting up sign-in for your own copy of ReadCraft (Google Cloud client, GitHub App, the small token helper) is in [`docs/storage.md`](docs/storage.md).
 
 ## Providers are swappable
 
@@ -111,4 +112,4 @@ The workflow also tries to turn Pages on itself; if the first run fails at *conf
 with "Not Found", Pages is still off: do the setup above and re-run.
 The site is then served at `https://<owner>.github.io/ReadCraft/`, with the app at `/ReadCraft/app/`.
 
-Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, GitHub, Drive, backups), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).
+Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, sign-in, sync engine, `remote/` Drive and GitHub, backups), `workers/` (GitHub sign-in helper), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).

@@ -63,10 +63,12 @@ export const ui = createStore({ toasts: [], ask: null, menu: null });
 export const useUi = (selector) => useSyncExternalStore(ui.subscribe, () => selector(ui.get()));
 
 let toastId = 0;
-export function toast(message, kind = "info") {
+// sticky: stays until dismissToast(id), for work in progress.
+export function toast(message, kind = "info", { sticky = false } = {}) {
   const id = ++toastId;
   ui.set((s) => ({ toasts: [...s.toasts, { id, message, kind }] }));
-  setTimeout(() => dismissToast(id), kind === "error" ? 7000 : 3200);
+  if (!sticky) setTimeout(() => dismissToast(id), kind === "error" ? 7000 : 3200);
+  return id;
 }
 export function dismissToast(id) {
   ui.set((s) => ({ toasts: s.toasts.map((x) => (x.id === id ? { ...x, leaving: true } : x)) }));

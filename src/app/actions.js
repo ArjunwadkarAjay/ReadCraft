@@ -4,14 +4,13 @@ import { getSettings, saveSettings, settingsWithoutSecrets } from "../config.js"
 import { ai, isConfigured, playback } from "../providers/index.js";
 import { PdfViewer } from "../reader/pdfViewer.js";
 import { local, newBook, hashBytes } from "../storage/local.js";
-import { createGitHubStore } from "../storage/github.js";
-import { createDriveStore } from "../storage/gdrive.js";
+import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
 import { askMessages, explainMessages, parseJson, storyMessages, summaryMessages } from "../features/prompts.js";
 import { knowledgeAsText, makeNote, download } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
-import { app, toast } from "./store.js";
+import { app, dismissToast, toast } from "./store.js";
 
 export const STORY_STYLES = [
   ["🧩", "story.style.comic", "comic strip with friendly characters"],
@@ -145,8 +144,17 @@ export function openAdd(folder = "library") {
 
 export async function openBookById(id) {
   if (S().book?.id === id) return showView("reader");
-  const bytes = await local.getFile(id);
   const book = await local.getBook(id);
+  let bytes = await local.getFile(id);
+  // A book that so far is only in connected storage: download it once.
+  if (book && !bytes && connected()) {
+    const tid = toast(t("sync.downloading", { title: book.title }), "info", { sticky: true });
+    try {
+      bytes = await fetchBookFile(book);
+    } finally {
+      dismissToast(tid);
+    }
+  }
   if (!bytes || !book) throw new Error(t("err.missingFile"));
   await openBook(book, bytes);
 }
@@ -408,19 +416,30 @@ export function narrate(text, lang) {
 }
 
 // ---------- storage, sync, backup ----------
-export async function syncTo(target) {
+// Connected storage saves on its own; this runs a full sync now (pull + push).
+export async function syncTo() {
   await persistNow();
-  await library.load();
-  const st = getSettings().storage;
-  if (target === "github") {
-    const files = await library.exportTree({ includePdfs: st.github.uploadPdfs });
-    const res = await createGitHubStore(st.github).commitTree(files, `ReadCraft sync: ${files.length} files`);
-    toast(res.changed ? t("sync.done", { target: "GitHub" }) : t("sync.noChanges"), "success");
-  } else {
-    const files = await library.exportTree({ includePdfs: st.gdrive.uploadPdfs });
-    await createDriveStore(st.gdrive).syncTree(files);
-    toast(t("sync.done", { target: "Google Drive" }), "success");
-  }
+  await syncNow();
+  toast(t("sync.done"), "success");
+}
+
+// Start syncing once the library is loaded; refresh the UI after a pull.
+export function startSync() {
+  initSync(library, {
+    pulled: async (ids) => {
+      await reloadLibrary();
+      const open = S().book;
+      if (open && ids.includes(open.id)) {
+        const fresh = await local.getBook(open.id);
+        if (!fresh) closeBook();
+        else {
+          Object.assign(open, fresh, { lastPage: open.lastPage });
+          bump();
+          viewer?.setHighlights(highlights());
+        }
+      }
+    },
+  });
 }
 
 export async function exportBackup() {

@@ -2,8 +2,10 @@
 // (dist/app/) from a private app:// protocol and gives it file-based storage
 // through window.readcraftHost (see preload.cjs and docs/desktop.md).
 // No server: AI calls still go straight from the app to the user's providers.
-import { app, BrowserWindow, Menu, ipcMain, net, protocol, shell } from "electron";
+import { app, BrowserWindow, Menu, ipcMain, net, protocol, safeStorage, shell } from "electron";
+import { createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -84,6 +86,133 @@ const handlers = {
   },
   openExternal: (url) => (/^https:\/\//.test(url) ? shell.openExternal(url) : undefined),
 };
+
+// ---------- sign-in (connected storage) ----------
+// Tokens live here, encrypted with the OS keychain (safeStorage), never in the page.
+const authFile = () => path.join(app.getPath("userData"), "auth.bin");
+let authCache = null;
+async function readAuth() {
+  if (authCache) return authCache;
+  try {
+    const buf = await fs.readFile(authFile());
+    authCache = JSON.parse(safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(buf) : buf.toString("utf8"));
+  } catch {
+    authCache = {};
+  }
+  return authCache;
+}
+async function writeAuth(patch) {
+  const next = { ...(await readAuth()), ...patch };
+  for (const k of Object.keys(next)) if (next[k] == null) delete next[k];
+  authCache = next;
+  const text = JSON.stringify(next);
+  await fs.writeFile(authFile(), safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(text) : text, { mode: 0o600 });
+}
+
+const b64url = (buf) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function postForm(url, params) {
+  const res = await fetch(url, { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(params) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok && !body.error) body.error = `HTTP ${res.status}`;
+  return body;
+}
+
+const DONE_PAGE = `<!doctype html><meta charset="utf-8"><title>ReadCraft</title><body style="font:16px system-ui;display:grid;place-items:center;height:90vh;color:#222"><div><h2>You're signed in</h2><p>You can close this tab and go back to ReadCraft.</p></div>`;
+
+// Google: system browser + loopback redirect with PKCE (Google's flow for desktop apps).
+async function googleSignIn({ clientId, clientSecret, scope }) {
+  const verifier = b64url(randomBytes(48));
+  const challenge = b64url(createHash("sha256").update(verifier).digest());
+  const state = b64url(randomBytes(16));
+  const server = http.createServer();
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const redirect = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    const code = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Google sign-in timed out.")), 5 * 60_000);
+      server.on("request", (req, res) => {
+        const u = new URL(req.url, redirect);
+        if (u.pathname !== "/") return res.writeHead(404).end();
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(DONE_PAGE);
+        clearTimeout(timer);
+        if (u.searchParams.get("state") !== state) return reject(new Error("Google sign-in did not match. Try again."));
+        u.searchParams.get("code") ? resolve(u.searchParams.get("code")) : reject(new Error(u.searchParams.get("error") || "Google sign-in was cancelled."));
+      });
+      const url = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: "code", scope, code_challenge: challenge, code_challenge_method: "S256", state, access_type: "offline", prompt: "consent" })}`;
+      shell.openExternal(url);
+    });
+    const r = await postForm("https://oauth2.googleapis.com/token", { code, client_id: clientId, client_secret: clientSecret || "", redirect_uri: redirect, grant_type: "authorization_code", code_verifier: verifier });
+    if (r.error) throw new Error(r.error_description || r.error);
+    await writeAuth({ google: { refresh: r.refresh_token, access: r.access_token, exp: Date.now() + r.expires_in * 1000 } });
+    BrowserWindow.getAllWindows()[0]?.focus();
+    return { accessToken: r.access_token, expiresIn: r.expires_in };
+  } finally {
+    server.close();
+  }
+}
+async function googleToken({ clientId, clientSecret }) {
+  const g = (await readAuth()).google;
+  if (!g?.refresh) return null;
+  if (g.access && g.exp - Date.now() > 60_000) return { accessToken: g.access, expiresIn: Math.round((g.exp - Date.now()) / 1000) };
+  const r = await postForm("https://oauth2.googleapis.com/token", { client_id: clientId, client_secret: clientSecret || "", refresh_token: g.refresh, grant_type: "refresh_token" });
+  if (r.error) {
+    if (r.error === "invalid_grant") await writeAuth({ google: null });
+    return null;
+  }
+  await writeAuth({ google: { ...g, access: r.access_token, exp: Date.now() + r.expires_in * 1000 } });
+  return { accessToken: r.access_token, expiresIn: r.expires_in };
+}
+async function googleSignOut() {
+  const g = (await readAuth()).google;
+  if (g?.refresh) await postForm("https://oauth2.googleapis.com/revoke", { token: g.refresh }).catch(() => {});
+  await writeAuth({ google: null });
+}
+
+// GitHub: device flow. The user enters a short code on github.com; no secret needed.
+async function githubDeviceStart({ clientId }) {
+  const r = await postForm("https://github.com/login/device/code", { client_id: clientId });
+  if (r.error) throw new Error(r.error_description || r.error);
+  shell.openExternal(r.verification_uri);
+  return { userCode: r.user_code, verificationUri: r.verification_uri, deviceCode: r.device_code, interval: r.interval || 5, expiresIn: r.expires_in || 900 };
+}
+async function githubDevicePoll({ clientId, deviceCode, interval = 5, expiresIn = 900 }) {
+  const until = Date.now() + expiresIn * 1000;
+  let wait = interval;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, wait * 1000));
+    const r = await postForm("https://github.com/login/oauth/access_token", { client_id: clientId, device_code: deviceCode, grant_type: "urn:ietf:params:oauth:grant-type:device_code" });
+    if (r.access_token) {
+      await writeAuth({ github: { access: r.access_token, refresh: r.refresh_token || null, exp: r.expires_in ? Date.now() + r.expires_in * 1000 : 0 } });
+      BrowserWindow.getAllWindows()[0]?.focus();
+      return { access_token: r.access_token, expires_in: r.expires_in };
+    }
+    if (r.error === "slow_down") wait = (r.interval || wait) + 5;
+    else if (r.error !== "authorization_pending") throw new Error(r.error === "access_denied" ? "GitHub sign-in was cancelled." : r.error_description || r.error);
+  }
+  throw new Error("The GitHub code expired. Try again.");
+}
+async function githubToken({ clientId }) {
+  const g = (await readAuth()).github;
+  if (!g?.access) return null;
+  if (!g.exp || g.exp - Date.now() > 5 * 60_000) return { accessToken: g.access };
+  if (!g.refresh) return null;
+  // Tokens from the device flow are renewed without the app secret.
+  const r = await postForm("https://github.com/login/oauth/access_token", { client_id: clientId, grant_type: "refresh_token", refresh_token: g.refresh });
+  if (!r.access_token) return null;
+  await writeAuth({ github: { access: r.access_token, refresh: r.refresh_token || g.refresh, exp: r.expires_in ? Date.now() + r.expires_in * 1000 : 0 } });
+  return { accessToken: r.access_token };
+}
+
+Object.assign(handlers, {
+  "auth:googleSignIn": googleSignIn,
+  "auth:googleToken": googleToken,
+  "auth:googleSignOut": googleSignOut,
+  "auth:githubDeviceStart": githubDeviceStart,
+  "auth:githubDevicePoll": githubDevicePoll,
+  "auth:githubToken": githubToken,
+  "auth:githubSetToken": ({ token }) => writeAuth({ github: { access: token, refresh: null, exp: 0 } }),
+  "auth:githubSignOut": () => writeAuth({ github: null }),
+});
 
 // Only the app's own pages may call these.
 for (const [name, fn] of Object.entries(handlers)) {
