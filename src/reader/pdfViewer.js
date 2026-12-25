@@ -6,11 +6,23 @@ import "pdfjs-dist/web/pdf_viewer.css";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
+// Zoom limits. "Fit" never enlarges past MAX_FIT, so small pages stay sharp-looking
+// on wide screens; manual zoom can go further.
+const MIN_SCALE = 0.1;
+const MAX_SCALE = 4;
+const MAX_FIT = 1.5;
+// Mobile browsers fail to draw very large canvases (the page comes out blank),
+// so cap the backing store and lower the pixel ratio for huge pages.
+const MAX_CANVAS_PIXELS = 16_777_216;
+
 export class PdfViewer {
-  constructor(container, { onPageChange } = {}) {
+  constructor(container, { onPageChange, onScaleChange } = {}) {
     this.container = container;
     this.onPageChange = onPageChange;
+    this.onScaleChange = onScaleChange;
     this.scale = 1.25;
+    this.fitWidth = true; // follow the container's width until the user zooms
+    this.pageSize = null; // page 1 at scale 1: { width, height }
     this.pdf = null;
     this.pages = []; // { el, rendered, rendering }
     this.currentPage = 1;
@@ -31,38 +43,70 @@ export class PdfViewer {
         }
       }
     }, { root: container, threshold: [0.25, 0.5, 0.75] });
+
+    // Re-fit when the reader changes width: rotation, window resize, side panel.
+    let timer;
+    this.resizeObserver = new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!this.pdf || !this.fitWidth) return;
+        const fit = this.fitScale();
+        if (fit && Math.abs(fit - this.scale) > 0.01) this.applyScale(fit);
+      }, 120);
+    });
+    this.resizeObserver.observe(container);
   }
 
-  // fit: start at the default zoom, shrunk so the page fits narrow screens.
-  async open(bytes, { fit = false } = {}) {
+  // Width available for a page inside the scroller.
+  room() {
+    const cs = getComputedStyle(this.container);
+    return this.container.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  }
+
+  // Scale at which page 1's width fills the reader; null while the reader is hidden.
+  fitScale() {
+    const room = this.room();
+    if (!this.pageSize || room <= 0) return null;
+    return Math.max(MIN_SCALE, Math.min(MAX_FIT, Math.floor((room / this.pageSize.width) * 1000) / 1000));
+  }
+
+  // Opens a document fitted to the reader's width. If the reader is still hidden,
+  // the ResizeObserver fits it as soon as it gets a size.
+  async open(bytes) {
     this.close();
     this.task = pdfjsLib.getDocument({ data: bytes.slice() });
     this.pdf = await this.task.promise;
     const first = await this.pdf.getPage(1);
-    if (fit) {
-      const cs = getComputedStyle(this.container);
-      const room = this.container.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      const natural = first.getViewport({ scale: 1 }).width;
-      this.scale = room > 0 ? Math.max(0.5, Math.min(1.25, room / natural)) : 1.25;
-    }
-    const vp = first.getViewport({ scale: this.scale });
+    const vp1 = first.getViewport({ scale: 1 });
+    this.pageSize = { width: vp1.width, height: vp1.height };
+    this.fitWidth = true;
+    this.scale = this.fitScale() ?? 1.25;
     for (let n = 1; n <= this.pdf.numPages; n++) {
       const el = document.createElement("div");
       el.className = "pdf-page";
       el.dataset.page = n;
-      el.style.width = `${vp.width}px`;
-      el.style.height = `${vp.height}px`;
       el.innerHTML = `<div class="page-num">${n}</div>`;
       this.container.appendChild(el);
-      this.pages[n] = { el, rendered: false };
+      this.pages[n] = { el, rendered: false, size: null };
+      this.sizeSlot(n);
       this.renderObserver.observe(el);
       this.pageObserver.observe(el);
     }
+    this.onScaleChange?.(this.scale, true);
     this.onPageChange?.(1, this.pdf.numPages);
     return this.pdf.numPages;
   }
 
+  // Page slots take page 1's size until their own page has been read.
+  sizeSlot(n) {
+    const slot = this.pages[n];
+    const size = slot.size || this.pageSize;
+    slot.el.style.width = `${size.width * this.scale}px`;
+    slot.el.style.height = `${size.height * this.scale}px`;
+  }
+
   close() {
+    this.renderGen = (this.renderGen || 0) + 1;
     this.renderObserver.disconnect();
     this.pageObserver.disconnect();
     // pdf.js v6 tears a document down through its loading task.
@@ -82,7 +126,12 @@ export class PdfViewer {
     const slot = this.pages[n];
     if (!slot || slot.rendered || slot.rendering) return;
     slot.rendering = true;
+    const gen = this.renderGen;
     const page = await this.pdf.getPage(n);
+    // The document was closed or re-zoomed meanwhile: a newer render takes over.
+    if (gen !== this.renderGen || this.pages[n] !== slot) return;
+    const vp1 = page.getViewport({ scale: 1 });
+    slot.size = { width: vp1.width, height: vp1.height };
     const viewport = page.getViewport({ scale: this.scale });
     const { el } = slot;
     el.style.width = `${viewport.width}px`;
@@ -91,7 +140,8 @@ export class PdfViewer {
     el.style.setProperty("--total-scale-factor", this.scale);
 
     const canvas = document.createElement("canvas");
-    const ratio = window.devicePixelRatio || 1;
+    const dpr = window.devicePixelRatio || 1;
+    const ratio = Math.max(0.5, Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height))));
     canvas.width = Math.floor(viewport.width * ratio);
     canvas.height = Math.floor(viewport.height * ratio);
     canvas.style.width = `${viewport.width}px`;
@@ -105,20 +155,59 @@ export class PdfViewer {
     el.replaceChildren(canvas, hlLayer, textLayerEl);
     el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
 
-    await page.render({ canvas, viewport, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null }).promise;
-    const textContent = await page.getTextContent();
-    await new pdfjsLib.TextLayer({ textContentSource: textContent, container: textLayerEl, viewport }).render();
+    try {
+      await page.render({ canvas, viewport, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null }).promise;
+      const textContent = await page.getTextContent();
+      await new pdfjsLib.TextLayer({ textContentSource: textContent, container: textLayerEl, viewport }).render();
+    } catch (e) {
+      slot.rendering = false;
+      if (gen === this.renderGen) throw e;
+      return; // superseded by a zoom change
+    }
+    if (gen !== this.renderGen) return;
     slot.rendered = true;
     slot.rendering = false;
     this.drawHighlights(n);
   }
 
-  async setScale(scale) {
-    this.scale = Math.min(3, Math.max(0.5, scale));
-    const keep = this.currentPage;
-    const bytes = await this.pdf.getData();
-    await this.open(bytes);
-    this.goTo(keep);
+  // Manual zoom. Pass "fit" to go back to fitting the reader's width.
+  setScale(scale) {
+    if (!this.pdf) return;
+    this.fitWidth = scale === "fit";
+    const next = this.fitWidth ? this.fitScale() ?? this.scale : Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+    this.applyScale(next);
+  }
+
+  // Resize every page in place and re-render the visible ones, keeping the
+  // reader on the same spot of the same page.
+  applyScale(scale) {
+    const c = this.container;
+    const slot = this.pages[this.currentPage];
+    const top = slot ? slot.el.offsetTop : 0;
+    const within = slot ? (c.scrollTop - top) / (slot.el.offsetHeight || 1) : 0;
+    const xRatio = c.scrollWidth > c.clientWidth ? (c.scrollLeft + c.clientWidth / 2) / c.scrollWidth : 0.5;
+
+    this.scale = scale;
+    this.renderGen = (this.renderGen || 0) + 1;
+    for (let n = 1; n < this.pages.length; n++) {
+      const s = this.pages[n];
+      s.rendered = false;
+      s.rendering = false;
+      s.el.replaceChildren();
+      s.el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
+      this.sizeSlot(n);
+      // Re-observe so pages already on screen render again at the new size.
+      this.renderObserver.unobserve(s.el);
+      this.renderObserver.observe(s.el);
+    }
+    if (slot) {
+      const prev = c.style.scrollBehavior;
+      c.style.scrollBehavior = "auto";
+      c.scrollTop = slot.el.offsetTop + within * slot.el.offsetHeight;
+      c.scrollLeft = xRatio * c.scrollWidth - c.clientWidth / 2;
+      c.style.scrollBehavior = prev;
+    }
+    this.onScaleChange?.(scale, this.fitWidth);
   }
 
   goTo(n) {

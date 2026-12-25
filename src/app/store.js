@@ -28,6 +28,7 @@ export const app = createStore({
   page: 1,
   numPages: 0,
   zoom: 1.25,
+  zoomFit: true, // the page follows the reader's width until the user zooms
   tab: "explain",
   panelOpen: true,
   panelFull: false,

@@ -10,6 +10,8 @@ export default {
   "tip.next": "अगला पेज",
   "tip.zoomIn": "ज़ूम इन",
   "tip.zoomOut": "ज़ूम आउट",
+  "tip.fit": "चौड़ाई में फ़िट करें",
+  "tip.fitOn": "चौड़ाई में फ़िट है",
   "tip.language": "पढ़ने की भाषा",
   "tip.level": "समझाने का स्तर",
 

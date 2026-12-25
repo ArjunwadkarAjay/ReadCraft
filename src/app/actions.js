@@ -37,6 +37,10 @@ export const highlights = () => (S().book?.notes || []).filter((n) => n.rects?.l
 
 export function attachViewer(el) {
   viewer = new PdfViewer(el, {
+    onScaleChange: (zoom, fit) => {
+      app.set({ zoom, zoomFit: fit });
+      viewer?.setHighlights(highlights());
+    },
     onPageChange: (page, numPages) => {
       app.set({ page, numPages });
       const b = S().book;
@@ -97,9 +101,9 @@ export async function openBook(book, bytes) {
   app.set({ book, chat: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
   document.title = `${book.title} · ReadCraft`;
   showView("reader");
-  await viewer.open(bytes, { fit: true });
+  await viewer.open(bytes);
   book.pages = viewer.numPages;
-  app.set({ zoom: viewer.scale, numPages: viewer.numPages });
+  app.set({ numPages: viewer.numPages });
   persistSoon();
   viewer.setHighlights(highlights());
   if (book.lastPage > 1) setTimeout(() => viewer.goTo(book.lastPage), 60);
@@ -194,10 +198,9 @@ export function goTo(n) {
   viewer.goTo(n);
   requestAnimationFrame(() => requestAnimationFrame(() => viewer.goTo(n)));
 }
-export async function setZoom(z) {
-  await viewer.setScale(z);
-  app.set({ zoom: viewer.scale });
-  viewer.setHighlights(highlights());
+// A number, or "fit" to fit the page width to the reader.
+export function setZoom(z) {
+  viewer?.setScale(z);
 }
 
 export function showTab(tab) {

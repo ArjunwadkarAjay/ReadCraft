@@ -337,8 +337,10 @@ body.dragging-library .folder-card, body.dragging-knowledge .folder-card, body.d
 .reader-view { display: grid; grid-template-columns: 1fr var(--panel-w) var(--rail-w); transition: grid-template-columns var(--slow) var(--ease); min-height: 0; }
 .reader-view.panel-closed { grid-template-columns: 1fr 0px var(--rail-w); }
 .stage { position: relative; min-width: 0; min-height: 0; display: flex; background: radial-gradient(1200px 600px at 50% -10%, var(--accent-softer), transparent 60%), var(--bg); }
-.viewer { flex: 1; overflow: auto; padding: 32px 24px 110px; display: flex; flex-direction: column; align-items: center; gap: 22px; scroll-behavior: smooth; }
-.pdf-page { position: relative; background: #fff; border-radius: 4px; box-shadow: var(--page-shadow); flex: none; animation: page-in var(--slow) var(--ease) both; }
+.viewer { flex: 1; min-width: 0; overflow: auto; padding: 32px 24px 110px; display: flex; flex-direction: column; align-items: flex-start; gap: 22px; scroll-behavior: smooth; overscroll-behavior: contain; }
+/* Auto side margins centre a page that fits and leave a wider one scrollable to
+   both edges (align-items: center would push its left side out of reach). */
+.pdf-page { position: relative; margin-inline: auto; background: #fff; border-radius: 4px; box-shadow: var(--page-shadow); flex: none; animation: page-in var(--slow) var(--ease) both; }
 .pdf-page canvas { display: block; border-radius: inherit; animation: fade-in 500ms var(--ease) both; }
 :root[data-mode="dark"] .pdf-page canvas { filter: brightness(0.92) contrast(1.02); }
 .page-num { position: absolute; left: calc(100% + 12px); top: 4px; color: var(--faint); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
@@ -354,7 +356,9 @@ body.dragging-library .folder-card, body.dragging-knowledge .folder-card, body.d
 .pageinfo { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.88rem; padding: 0 4px; }
 .pageinfo input { width: 3.4em !important; padding: 5px 4px !important; background: transparent !important; border-color: transparent !important; font-weight: 650; color: var(--ink); }
 .pageinfo input:focus { background: var(--surface) !important; border-color: var(--accent) !important; }
-.zoom-label { min-width: 46px; text-align: center; font-size: 0.82rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.zoom-label { min-width: 52px; height: 32px; padding: 0 6px; border: 0; border-radius: var(--r-xs); background: none; cursor: pointer; text-align: center; font: inherit; font-size: 0.82rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; transition: background var(--fast), color var(--fast); }
+.zoom-label:hover { background: var(--surface-3); color: var(--ink); }
+.zoom-label.fit { color: var(--accent); }
 
 .sel-toolbar { position: absolute; z-index: 10; display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: calc(var(--r-btn) + 5px); animation: pop-in var(--med) var(--spring) both; }
 .sel-toolbar button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; background: transparent; border-radius: var(--r-btn); color: var(--ink-2); transition: background var(--fast), color var(--fast), transform var(--fast) var(--ease); }

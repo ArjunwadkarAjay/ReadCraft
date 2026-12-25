@@ -23,6 +23,8 @@ function Dock() {
   const page = useStore((s) => s.page);
   const numPages = useStore((s) => s.numPages);
   const zoom = useStore((s) => s.zoom);
+  const fit = useStore((s) => s.zoomFit);
+  const fitTip = fit ? t("tip.fitOn") : t("tip.fit");
   return (
     <div className="dock glass" id="dock">
       <IconBtn className="sm" id="prev" icon="chevronLeft" size={18} tip={t("tip.prev")} onClick={() => goTo(page - 1)} />
@@ -32,11 +34,11 @@ function Dock() {
       </span>
       <IconBtn className="sm" id="next" icon="chevronRight" size={18} tip={t("tip.next")} onClick={() => goTo(page + 1)} />
       <span className="dock-sep" />
-      <IconBtn className="sm" id="zoom-out" icon="minus" size={18} tip={t("tip.zoomOut")} onClick={() => setZoom(zoom - 0.25)} />
-      <span id="zoom-label" className="zoom-label">
+      <IconBtn className="sm" id="zoom-out" icon="minus" size={18} tip={t("tip.zoomOut")} onClick={() => setZoom(zoom / 1.2)} />
+      <button id="zoom-label" className={`zoom-label${fit ? " fit" : ""}`} data-tip={fitTip} aria-label={`${Math.round(zoom * 100)}% · ${fitTip}`} aria-pressed={fit} onClick={() => setZoom("fit")}>
         {Math.round(zoom * 100)}%
-      </span>
-      <IconBtn className="sm" id="zoom-in" icon="plus" size={18} tip={t("tip.zoomIn")} onClick={() => setZoom(zoom + 0.25)} />
+      </button>
+      <IconBtn className="sm" id="zoom-in" icon="plus" size={18} tip={t("tip.zoomIn")} onClick={() => setZoom(zoom * 1.2)} />
     </div>
   );
 }
