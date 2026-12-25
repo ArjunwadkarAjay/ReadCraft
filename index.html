@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-mode="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#6d5efc" />
+    <meta name="color-scheme" content="light dark" />
+    <title>ReadCraft · read anything, in your language</title>
+    <meta name="description" content="An AI reader for books and papers: explain hard passages simply, translate into 22 Indian languages, listen aloud, keep a knowledge base and turn ideas into visual stories. Powered by Sarvam AI." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>" />
+    <script>
+      // Use the theme saved by the app, before first paint.
+      try {
+        const a = JSON.parse(localStorage.getItem("readcraft.settings.v1") || "{}").appearance || {};
+        const dark = a.mode === "dark" || ((!a.mode || a.mode === "system") && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.mode = dark ? "dark" : "light";
+      } catch {}
+    </script>
+  </head>
+  <body class="landing">
+    <header class="l-nav">
+      <a class="brand" href="./"><span class="logo"><i data-icon="logo" data-size="20"></i></span><span>ReadCraft</span></a>
+      <nav class="l-links">
+        <a href="#features">Features</a>
+        <a href="#how">How it works</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
+      <a class="btn primary" href="./app/" data-open-app><span>Open the app</span><i data-icon="arrowRight" data-size="18"></i></a>
+    </header>
+
+    <main>
+      <section class="l-hero">
+        <div class="hero-aurora" aria-hidden="true"></div>
+        <span class="eyebrow"><i data-icon="zap" data-size="14"></i> Powered by Sarvam AI · bring any model</span>
+        <h1>Read anything,<br /><span class="grad">in your language.</span></h1>
+        <p class="l-lead">ReadCraft is an AI reader for books, papers and notes. It explains hard passages in plain words, translates into 22 Indian languages, reads aloud, keeps everything you learn, and turns ideas into short visual stories.</p>
+        <div class="l-cta">
+          <a class="btn primary lg" href="./app/" data-open-app><span>Open the app</span><i data-icon="arrowRight" data-size="18"></i></a>
+          <a class="btn lg" href="#how"><span>See how it works</span></a>
+        </div>
+        <p class="l-note"><i data-icon="shield" data-size="16"></i> Free and open source. No sign-up. Your books stay on your device.</p>
+
+        <div class="l-mock" aria-hidden="true">
+          <div class="l-mock-page">
+            <p><mark>Photosynthesis is how plants make food.</mark> They use sunlight, water and carbon dioxide.</p>
+            <p class="l-dim">Chlorophyll absorbs light energy, and oxygen is released as a by-product…</p>
+            <div class="l-mock-bar"><i data-icon="sparkles" data-size="16"></i><i data-icon="languages" data-size="16"></i><i data-icon="headphones" data-size="16"></i><i data-icon="highlighter" data-size="16"></i><i data-icon="film" data-size="16"></i></div>
+          </div>
+          <div class="l-mock-card">
+            <small><i data-icon="sparkles" data-size="14"></i> Explained simply · हिन्दी</small>
+            <p>पौधे धूप, पानी और हवा से अपना खाना ख़ुद बनाते हैं, और हमें साँस लेने के लिए ऑक्सीजन देते हैं।</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="l-section" id="features">
+        <h2>Everything you need to really understand what you read</h2>
+        <div class="l-grid">
+          <article><i data-icon="sparkles" data-size="22"></i><h3>Explain simply</h3><p>Select any passage and get it rewritten for your level, from “like I'm 10” to expert, in your own language.</p></article>
+          <article><i data-icon="languages" data-size="22"></i><h3>Translate</h3><p>Pages and selections in 22 Indian languages with Sarvam Translate. Page translations are saved for later.</p></article>
+          <article><i data-icon="headphones" data-size="22"></i><h3>Listen</h3><p>Natural Indian voices read the page aloud, translating first if you like, and keep going page after page.</p></article>
+          <article><i data-icon="chat" data-size="22"></i><h3>Ask</h3><p>Ask questions about the page and your notes, or get quizzed on what you just read.</p></article>
+          <article><i data-icon="bookmark" data-size="22"></i><h3>Knowledge base</h3><p>Highlights, notes, explanations and summaries collected per book. Copy them for any AI or export as Markdown or JSON.</p></article>
+          <article><i data-icon="film" data-size="22"></i><h3>Visual stories</h3><p>Turn a chapter into a short story (comic, Panchatantra fable, manga) with narration and optional AI images.</p></article>
+        </div>
+      </section>
+
+      <section class="l-section" id="how">
+        <h2>Start in three steps</h2>
+        <ol class="l-steps">
+          <li><span>1</span><h3>Open a PDF</h3><p>From your device, a link, a public GitHub repo or a Google Drive share.</p></li>
+          <li><span>2</span><h3>Add your key</h3><p>Paste your Sarvam AI key in Settings, or connect any OpenAI-compatible provider. Highlights and notes work without one.</p></li>
+          <li><span>3</span><h3>Read and learn</h3><p>Select text to explain, translate, listen or save. Everything is organised in your <code>readcraft/</code> library.</p></li>
+        </ol>
+      </section>
+
+      <section class="l-section l-split" id="privacy">
+        <div>
+          <h2>Private by design</h2>
+          <p>ReadCraft is a static site with no server and no account. It runs entirely in your browser.</p>
+        </div>
+        <ul class="checklist">
+          <li><i data-icon="check" data-size="18"></i><span>Your library is stored in this browser and works offline. Export a backup any time.</span></li>
+          <li><i data-icon="check" data-size="18"></i><span>Bring your own keys. They stay on your device and go only to the provider they belong to.</span></li>
+          <li><i data-icon="check" data-size="18"></i><span>Optional sync to your own GitHub repo or Google Drive, only when you press Sync.</span></li>
+          <li><i data-icon="check" data-size="18"></i><span>Light and dark themes, your own colours, and the interface in English, Hindi and more.</span></li>
+        </ul>
+      </section>
+
+      <section class="l-final">
+        <h2>Ready to read?</h2>
+        <a class="btn primary lg" href="./app/" data-open-app><span>Open the app</span><i data-icon="arrowRight" data-size="18"></i></a>
+      </section>
+    </main>
+
+    <footer class="l-foot">
+      <span>ReadCraft · Apache-2.0</span>
+      <a href="https://github.com/ArjunwadkarAjay/ReadCraft"><i data-icon="github" data-size="16"></i> Source on GitHub</a>
+    </footer>
+    <script type="module" src="/src/landing/landing.js"></script>
+  </body>
+</html>

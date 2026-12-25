@@ -1,0 +1,70 @@
+// Sarvam AI via the official `sarvamai` SDK.
+import { SarvamAIClient } from "sarvamai";
+import { base64ToBlob, clipFromBlob, stripThinking } from "./util.js";
+
+export const SARVAM_CHAT_MODELS = [
+  "sarvam-105b",
+  "sarvam-105b-conversations",
+  "gemma4",
+  "glm5.3",
+  "glm5.3-flash",
+  "deepseekv4.1-flash-1214",
+  "deepseekv4.1-flash-1017",
+  "deepseekv4.1-flash-1017-interactive",
+  "qwen38-27b",
+  "deepseekv4-pro",
+  "kimi-k3.1-pro",
+];
+export const SARVAM_TRANSLATE_MODELS = ["sarvam-translate:v1", "mayura:v1"];
+export const SARVAM_TTS_MODELS = ["bulbul:v3", "bulbul:v4-flash"];
+export const SARVAM_TTS_LANGS = ["bn-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"];
+export const SARVAM_VOICES = [
+  "shubh", "aditya", "ritu", "priya", "neha", "rahul", "pooja", "rohan", "simran", "kavya", "amit", "dev",
+  "ishita", "shreya", "ratan", "varun", "manan", "sumit", "roopa", "kabir", "aayan", "ashutosh", "advait",
+  "anand", "tanya", "tarun", "sunny", "mani", "gokul", "vijay", "shruti", "suhani", "mohit", "kavitha",
+  "rehan", "soham", "rupali",
+];
+const MAYURA_LANGS = ["bn-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"];
+
+export function createSarvamProvider(conn) {
+  if (!conn.apiKey) throw new Error(`Add your Sarvam API key in Settings → Connections (“${conn.name}”).`);
+  const client = new SarvamAIClient({
+    apiSubscriptionKey: conn.apiKey,
+    ...(conn.baseUrl ? { baseUrl: conn.baseUrl } : {}),
+  });
+
+  return {
+    limits: { translate: 1900, tts: 2400 },
+
+    async chat({ messages, model = "sarvam-105b", json = false, maxTokens = 4096 }) {
+      const req = { model, messages, max_tokens: maxTokens };
+      if (json) req.response_format = { type: "json_object" };
+      if (model !== "sarvam-105b-conversations" && model !== "kimi-k3.1-pro") req.reasoning_effort = "low";
+      const res = await client.chat.completionsV2(req);
+      return stripThinking(res.choices?.[0]?.message?.content ?? "");
+    },
+
+    async translate({ text, source, target, model = "sarvam-translate:v1" }) {
+      let useModel = model;
+      if (source === "auto" || (useModel === "mayura:v1" && !(MAYURA_LANGS.includes(target) && MAYURA_LANGS.includes(source)))) {
+        useModel = source === "auto" ? "mayura:v1" : "sarvam-translate:v1";
+      }
+      if (useModel === "sarvam-translate:v1" && source === "auto") source = "en-IN";
+      const res = await client.text.translate({
+        input: text,
+        source_language_code: source,
+        target_language_code: target,
+        model: useModel,
+      });
+      return res.translated_text;
+    },
+
+    async tts({ text, lang, voice = "shubh", model = "bulbul:v3" }) {
+      if (!SARVAM_TTS_LANGS.includes(lang)) {
+        throw new Error(`Sarvam voice supports ${SARVAM_TTS_LANGS.join(", ")}. Pick one of those, or route Read aloud to another provider.`);
+      }
+      const res = await client.textToSpeech.convert({ text, language_code: lang, speaker: voice, model });
+      return clipFromBlob(base64ToBlob(res.audios[0], "audio/wav"));
+    },
+  };
+}
