@@ -60,6 +60,7 @@ export default {
   "lib.newFolderHere": "नया फ़ोल्डर…",
   "lib.moveTo": "यहाँ ले जाएँ",
   "lib.moved": "{name} में ले जाया गया",
+  "lib.folderMade": "फ़ोल्डर {name} बनाया गया",
   "lib.cantMove": "आइटम केवल अपने ही सेक्शन में ले जाए जा सकते हैं",
   "lib.noMatch": "खोज से कुछ नहीं मिला",
   "lib.bookMeta": "पेज {page} / {pages} · {notes} नोट्स",

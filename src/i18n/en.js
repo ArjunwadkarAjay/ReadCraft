@@ -64,6 +64,7 @@ export default {
   "lib.newFolderHere": "New folder…",
   "lib.moveTo": "Move to",
   "lib.moved": "Moved to {name}",
+  "lib.folderMade": "Created folder {name}",
   "lib.cantMove": "Items can only move within their own section",
   "lib.noMatch": "Nothing matches your search",
   "lib.bookMeta": "Page {page} of {pages} · {notes} notes",

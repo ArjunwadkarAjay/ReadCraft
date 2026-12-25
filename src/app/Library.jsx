@@ -29,7 +29,9 @@ async function newFolder(parent, thenMove) {
   if (!name) return;
   const f = await library.createFolder(name, parent);
   if (thenMove) await library.move(thenMove, f.id);
-  app.set((s) => ({ libRev: s.libRev + 1 }));
+  // Show where the folder went: its parent, or the folder itself after a move.
+  app.set((s) => ({ libRev: s.libRev + 1, libFolder: thenMove ? f.id : parent }));
+  toast(t(thenMove ? "lib.moved" : "lib.folderMade", { name: f.name }), "success");
 }
 
 function moveMenu(anchor, item) {
@@ -260,6 +262,7 @@ function Hero() {
         <div className="hero-actions">
           <Btn className="primary lg" icon="upload" label={t("hero.open")} onClick={() => openAdd("library")} />
           <Btn className="ghost lg" icon="key" label={t("hero.connect")} onClick={() => openSettings("providers")} />
+          <Btn className="ghost lg" id="hero-newfolder" icon="folderPlus" label={t("lib.newFolder")} onClick={() => newFolder("library")} />
         </div>
         <ul className="feature-pills">
           {[["sparkles", "hero.f.explain"], ["languages", "hero.f.translate"], ["headphones", "hero.f.listen"], ["bookmark", "hero.f.notes"], ["film", "hero.f.story"]].map(([ic, k], i) => (
@@ -304,6 +307,7 @@ export function LibraryView({ hidden }) {
     setExpanded((prev) => {
       const next = new Set(prev);
       next.add(root);
+      next.add(folder); // so its sub-folders show in the tree
       library.pathOf(folder).forEach((f) => next.add(f.parent));
       return next;
     });
@@ -326,7 +330,9 @@ export function LibraryView({ hidden }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, folder, root, sort, libRev]);
   const folders = q ? [] : library.childrenOf(folder);
-  const showHero = library.books.length === 0 && folder === "library" && !q;
+  // The welcome screen is only for a brand-new library: once there is a book or
+  // a folder anywhere, show the grid so new folders are visible.
+  const showHero = library.books.length === 0 && library.folders.length === 0 && folder === "library" && !q;
   const chain = [root, ...library.pathOf(folder).map((f) => f.id)];
   const r = rootMeta(root);
 
