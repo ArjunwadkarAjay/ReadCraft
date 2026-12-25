@@ -1,0 +1,461 @@
+// App logic. Components call these; WebMCP tools call the same functions, so an
+// agent drives exactly what a person can do in the UI.
+import { getSettings, saveSettings, settingsWithoutSecrets } from "../config.js";
+import { ai, isConfigured, playback } from "../providers/index.js";
+import { PdfViewer } from "../reader/pdfViewer.js";
+import { local, newBook, hashBytes } from "../storage/local.js";
+import { createGitHubStore } from "../storage/github.js";
+import { createDriveStore } from "../storage/gdrive.js";
+import { Library } from "../features/library.js";
+import { askMessages, explainMessages, parseJson, storyMessages, summaryMessages } from "../features/prompts.js";
+import { knowledgeAsText, makeNote, download } from "../features/knowledge.js";
+import { t } from "../i18n/index.js";
+import { resolvedMode } from "../ui/theme.js";
+import { app, toast } from "./store.js";
+
+export const STORY_STYLES = [
+  ["🧩", "story.style.comic", "comic strip with friendly characters"],
+  ["🦚", "story.style.fable", "Panchatantra-style fable with animals"],
+  ["🎨", "story.style.folk", "Indian folk tale with warm watercolour art"],
+  ["🚀", "story.style.scifi", "sci-fi adventure"],
+  ["🌸", "story.style.manga", "manga"],
+  ["📚", "story.style.kids", "children's picture book"],
+];
+
+export const library = new Library();
+export let viewer = null;
+export const audio = { onAudio: null };
+playback.onAudio = (a) => audio.onAudio?.(a);
+
+const S = () => app.get();
+const prefs = () => getSettings().reading;
+const title = () => S().book?.title || "this document";
+const bump = () => app.set((s) => ({ rev: s.rev + 1 }));
+const bumpLib = () => app.set((s) => ({ libRev: s.libRev + 1 }));
+const phone = () => matchMedia("(max-width: 760px), (max-width: 1100px) and (orientation: portrait)").matches;
+export const highlights = () => (S().book?.notes || []).filter((n) => n.rects?.length);
+
+export function attachViewer(el) {
+  viewer = new PdfViewer(el, {
+    onPageChange: (page, numPages) => {
+      app.set({ page, numPages });
+      const b = S().book;
+      if (b) {
+        b.lastPage = page;
+        persistSoon();
+      }
+    },
+  });
+  return viewer;
+}
+
+// ---------- persistence ----------
+let persistTimer;
+export function persistSoon() {
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(persistNow, 400);
+}
+export function persistNow() {
+  clearTimeout(persistTimer);
+  const b = S().book;
+  return b ? local.putBook(b) : Promise.resolve();
+}
+
+const withViewTransition = (fn) => (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches ? document.startViewTransition(fn) : fn());
+
+export function showView(view) {
+  if (view === "reader" && !S().book) return;
+  withViewTransition(() => app.set({ view }));
+  if (view === "library") persistNow().then(reloadLibrary);
+}
+
+export async function reloadLibrary() {
+  await library.load();
+  bumpLib();
+}
+
+// ---------- adding and opening ----------
+export async function addBook(bytes, { title: name, source, id, folder }) {
+  id ??= `${source.type}-${await hashBytes(bytes)}`;
+  let book = await local.getBook(id);
+  const isNew = !book;
+  book ??= newBook({ id, title: name, source });
+  await local.putFile(id, bytes);
+  await local.putBook(book);
+  if (isNew && folder && folder !== "library" && library.rootOf(folder) === "library") {
+    library.placements[`book:${id}`] = folder;
+    await library.save();
+  }
+  await reloadLibrary();
+  return book;
+}
+
+export async function openBook(book, bytes) {
+  if (S().book && S().book.id !== book.id) await persistNow();
+  stopListening();
+  book.openedAt = Date.now();
+  app.set({ book, chat: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
+  document.title = `${book.title} · ReadCraft`;
+  showView("reader");
+  await viewer.open(bytes, { fit: true });
+  book.pages = viewer.numPages;
+  app.set({ zoom: viewer.scale, numPages: viewer.numPages });
+  persistSoon();
+  viewer.setHighlights(highlights());
+  if (book.lastPage > 1) setTimeout(() => viewer.goTo(book.lastPage), 60);
+  if (phone()) setPanel(false);
+  bump();
+}
+
+export async function addAndOpen(bytes, meta) {
+  const book = await addBook(bytes, meta);
+  app.set({ addOpen: false });
+  await openBook(book, bytes);
+  return book;
+}
+
+export async function addFiles(files, folder) {
+  const pdfs = [...files].filter((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+  if (!pdfs.length) return toast(t("add.onlyPdf"), "error");
+  if (pdfs.length === 1) {
+    const bytes = new Uint8Array(await pdfs[0].arrayBuffer());
+    return addAndOpen(bytes, { title: pdfs[0].name, source: { type: "local", ref: pdfs[0].name }, folder });
+  }
+  for (const f of pdfs) await addBook(new Uint8Array(await f.arrayBuffer()), { title: f.name, source: { type: "local", ref: f.name }, folder });
+  app.set({ addOpen: false });
+  toast(t("add.added", { n: pdfs.length }), "success");
+  showView("library");
+}
+
+export async function addFromUrl(url, folder) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(t("err.download", { status: res.status }));
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const name = decodeURIComponent(url.split("/").pop() || "document.pdf").replace(/(\.pdf)?$/i, ".pdf");
+  return addAndOpen(bytes, { title: name, source: { type: "url", ref: url }, folder });
+}
+
+export function openAdd(folder = "library") {
+  app.set({ addOpen: true, addFolder: library.rootOf(folder) === "library" ? folder : "library" });
+}
+
+export async function openBookById(id) {
+  if (S().book?.id === id) return showView("reader");
+  const bytes = await local.getFile(id);
+  const book = await local.getBook(id);
+  if (!bytes || !book) throw new Error(t("err.missingFile"));
+  await openBook(book, bytes);
+}
+
+export async function openItem(item) {
+  await openBookById(item.book.id);
+  if (item.kind === "knowledge") showTab("knowledge");
+  if (item.kind === "translation") {
+    setTimeout(() => viewer.goTo(item.data.page), 120);
+    showTab("translate");
+    app.set({ translation: { ...item.data, quote: "", cached: true, n: Date.now() } });
+  }
+  if (item.kind === "story") {
+    showTab("story");
+    app.set({ story: S().book.stories.find((s) => s.createdAt === item.data.createdAt) || item.data });
+  }
+}
+
+export async function deleteItem(item) {
+  const id = item.book.id;
+  if (item.kind === "book") {
+    await local.deleteBook(id);
+    delete library.placements[`book:${id}`];
+    await library.save();
+    if (S().book?.id === id) closeBook();
+  } else {
+    const b = S().book?.id === id ? S().book : await local.getBook(id);
+    if (item.kind === "knowledge") b.notes = [];
+    if (item.kind === "translation") b.translations = b.translations.filter((x) => !(x.page === item.data.page && x.lang === item.data.lang));
+    if (item.kind === "story") b.stories = b.stories.filter((s) => s.createdAt !== item.data.createdAt);
+    await local.putBook(b);
+    if (S().book?.id === id) viewer.setHighlights(highlights()), bump();
+  }
+  await reloadLibrary();
+  toast(t("lib.deleted"), "success");
+}
+
+export function closeBook() {
+  stopListening();
+  viewer?.close();
+  app.set({ book: null, view: "library", story: null });
+  document.title = "ReadCraft";
+}
+
+// ---------- reader chrome ----------
+// The reader may have only just been asked to show; scroll once it has rendered.
+export function goTo(n) {
+  if (!viewer) return;
+  viewer.goTo(n);
+  requestAnimationFrame(() => requestAnimationFrame(() => viewer.goTo(n)));
+}
+export async function setZoom(z) {
+  await viewer.setScale(z);
+  app.set({ zoom: viewer.scale });
+  viewer.setHighlights(highlights());
+}
+
+export function showTab(tab) {
+  app.set({ tab });
+  setPanel(true);
+}
+export function setPanel(open) {
+  app.set(open ? { panelOpen: true } : { panelOpen: false, panelFull: false });
+}
+
+export function setPref(key, value) {
+  const s = getSettings();
+  saveSettings({ ...s, reading: { ...s.reading, [key]: value } });
+}
+
+export function toggleTheme() {
+  const s = getSettings();
+  saveSettings({ ...s, appearance: { ...s.appearance, mode: resolvedMode(s.appearance) === "dark" ? "light" : "dark" } });
+}
+
+export const openSettings = (section) => app.set({ settingsOpen: true, ...(section ? { settingsSection: section } : {}) });
+
+// ---------- Explain ----------
+export async function runExplain(quote, page = viewer.currentPage) {
+  quote = quote || "";
+  app.set({ explain: { quote, loading: true, page, n: Date.now() } });
+  try {
+    const pageText = await viewer.getPageText(page);
+    const text = await ai.chat(explainMessages({ text: quote || pageText, context: quote ? pageText : "", level: prefs().level, lang: prefs().targetLang, bookTitle: title() }));
+    app.set({ explain: { quote, text, page, n: Date.now() } });
+    return text;
+  } catch (e) {
+    app.set({ explain: { quote, error: e.message, page, n: Date.now() } });
+    throw e;
+  }
+}
+
+// ---------- Translate ----------
+export async function runTranslate(text, page = viewer.currentPage) {
+  const { sourceLang: source, targetLang: target } = prefs();
+  const quote = text || "";
+  if (!text) {
+    const cached = S().book.translations.find((x) => x.page === page && x.lang === target);
+    if (cached) {
+      app.set({ translation: { ...cached, quote: "", cached: true, n: Date.now() } });
+      return cached.text;
+    }
+  }
+  app.set({ translation: { quote, loading: true, page, lang: target, n: Date.now() } });
+  try {
+    const input = text || (await viewer.getPageText(page));
+    const out = await ai.translate(input, { source, target });
+    const createdAt = new Date().toISOString();
+    app.set({ translation: { text: out, page, quote, lang: target, createdAt, n: Date.now() } });
+    if (!text) {
+      const b = S().book;
+      b.translations = b.translations.filter((x) => !(x.page === page && x.lang === target));
+      b.translations.push({ page, lang: target, text: out, createdAt });
+      persistSoon();
+      bump();
+    }
+    return out;
+  } catch (e) {
+    app.set({ translation: { quote, error: e.message, page, lang: target, n: Date.now() } });
+    throw e;
+  }
+}
+
+// ---------- Listen ----------
+let speaking = null;
+export function stopListening() {
+  const p = speaking;
+  speaking = null;
+  p?.stop();
+  if (S().listening) app.set({ listenStatus: t("listen.stopped") });
+  app.set({ listening: false });
+}
+
+export async function runListen(text, { continuePages = prefs().autoContinue, lang = prefs().targetLang, page = viewer.currentPage } = {}) {
+  stopListening();
+  showTab("listen");
+  app.set({ listening: true, listenError: "", listenParts: [], listenIndex: -1 });
+  try {
+    let speakText = text ?? (await viewer.getPageText(page));
+    const source = prefs().sourceLang === "auto" ? "en-IN" : prefs().sourceLang;
+    if (text == null && lang !== source) {
+      const cached = S().book.translations.find((x) => x.page === page && x.lang === lang);
+      app.set({ listenStatus: t("listen.translating", { page, lang: displayLang(lang) }) });
+      speakText = cached?.text || (await ai.translate(speakText, { source: prefs().sourceLang, target: lang }));
+    }
+    if (!speakText.trim()) throw new Error(t("listen.noText"));
+    app.set({ listenStatus: t("listen.preparing", { lang: displayLang(lang) }) });
+    const p = ai.speak(speakText, {
+      lang,
+      onProgress: (i, n) =>
+        app.set({ listenIndex: i - 1, listenStatus: text == null ? t("listen.readingPage", { page, i, n }) : t("listen.readingSel", { i, n }) }),
+    });
+    speaking = p;
+    app.set({ listenParts: p.parts });
+    await p.done;
+    if (speaking !== p) return;
+    speaking = null;
+    app.set({ listening: false, listenStatus: t("listen.done") });
+    if (continuePages && text == null && page < viewer.numPages) {
+      viewer.goTo(page + 1);
+      runListen(null, { continuePages, lang, page: page + 1 });
+    }
+  } catch (e) {
+    app.set({ listening: false, listenError: e.message });
+  }
+}
+
+// ---------- Ask ----------
+export async function askQuestion(question) {
+  const q = question.trim();
+  if (!q || !S().book) return;
+  const history = S().chat.filter((m) => !m.pending && !m.error).slice(-6).map(({ role, content }) => ({ role, content }));
+  app.set((s) => ({ chat: [...s.chat, { role: "user", content: q }, { role: "assistant", pending: true }] }));
+  const replace = (msg) => app.set((s) => ({ chat: [...s.chat.slice(0, -1), msg] }));
+  try {
+    const answer = await ai.chat(
+      askMessages({ question: q, pageText: await viewer.getPageText(viewer.currentPage), knowledge: knowledgeAsText(S().book, { max: 3000 }), history, lang: prefs().targetLang, bookTitle: title(), page: viewer.currentPage }),
+    );
+    replace({ role: "assistant", content: answer, question: q, page: viewer.currentPage });
+    return answer;
+  } catch (e) {
+    replace({ role: "assistant", error: e.message });
+    throw e;
+  }
+}
+
+// ---------- Knowledge ----------
+export function addNote(fields) {
+  const note = makeNote(fields);
+  S().book.notes.push(note);
+  persistSoon();
+  viewer.setHighlights(highlights());
+  bump();
+  toast(t("kb.saved", { page: note.page }), "success");
+  return note;
+}
+export function deleteNote(id) {
+  const b = S().book;
+  b.notes = b.notes.filter((n) => n.id !== id);
+  persistSoon();
+  viewer.setHighlights(highlights());
+  bump();
+}
+
+export async function summarize(from, to) {
+  from = Math.max(1, from);
+  to = Math.min(viewer.numPages, Math.max(from, to));
+  const text = await viewer.getRangeText(from, to);
+  const out = await ai.chat(summaryMessages({ text, lang: prefs().targetLang, bookTitle: title(), from, to }));
+  addNote({ page: from, note: out, kind: "summary", lang: prefs().targetLang, quote: from === to ? "" : t("kb.pagesRange", { from, to }) });
+  return out;
+}
+
+// ---------- Story ----------
+export async function runStory(text, from, to) {
+  app.set({ storyStatus: "writing", story: null });
+  try {
+    const source = text || (await viewer.getRangeText(from, to));
+    const style = STORY_STYLES[S().storyStyle][2];
+    const raw = await ai.chat(storyMessages({ text: source, lang: prefs().targetLang, style, panels: S().storyPanels, bookTitle: title() }), { json: true, maxTokens: 6000 });
+    const story = { ...parseJson(raw), from, to, style, lang: prefs().targetLang, createdAt: new Date().toISOString() };
+    if (!Array.isArray(story.panels) || !story.panels.length) throw new Error(t("story.badJson"));
+    S().book.stories.push(story);
+    persistSoon();
+    app.set({ story, storyStatus: null });
+    bump();
+    if (isConfigured("image")) illustrate(story);
+    return story;
+  } catch (e) {
+    app.set({ storyStatus: { error: e.message } });
+    throw e;
+  }
+}
+
+async function illustrate(story) {
+  for (const p of story.panels) {
+    if (p.image) continue;
+    p.loading = true;
+    bump();
+    try {
+      p.image = await ai.image(`${p.image_prompt}. Style: ${story.style}. No text in the image.`);
+      persistSoon();
+    } catch (e) {
+      toast(e.message, "error");
+      break;
+    } finally {
+      delete p.loading;
+      bump();
+    }
+  }
+}
+
+export function narrate(text, lang) {
+  if (!isConfigured("tts")) return null;
+  try {
+    return ai.speak(text, { lang });
+  } catch {
+    return null;
+  }
+}
+
+// ---------- storage, sync, backup ----------
+export async function syncTo(target) {
+  await persistNow();
+  await library.load();
+  const st = getSettings().storage;
+  if (target === "github") {
+    const files = await library.exportTree({ includePdfs: st.github.uploadPdfs });
+    const res = await createGitHubStore(st.github).commitTree(files, `ReadCraft sync: ${files.length} files`);
+    toast(res.changed ? t("sync.done", { target: "GitHub" }) : t("sync.noChanges"), "success");
+  } else {
+    const files = await library.exportTree({ includePdfs: st.gdrive.uploadPdfs });
+    await createDriveStore(st.gdrive).syncTree(files);
+    toast(t("sync.done", { target: "Google Drive" }), "success");
+  }
+}
+
+export async function exportBackup() {
+  await persistNow();
+  const data = await local.exportAll({ settings: settingsWithoutSecrets() });
+  download(`readcraft-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data), "application/json");
+  toast(t("store.exported"), "success");
+}
+
+export async function importBackup(file, { replace }) {
+  const data = JSON.parse(await file.text());
+  if (replace && S().book) closeBook();
+  const res = await local.importAll(data, { replace });
+  if (replace && data.settings) {
+    const cur = getSettings();
+    // Restore preferences, keep the secrets that are in this browser.
+    saveSettings({ ...cur, appearance: data.settings.appearance ?? cur.appearance, reading: data.settings.reading ?? cur.reading });
+  }
+  await reloadLibrary();
+  toast(t("store.imported", { n: res.books }), "success");
+}
+
+export async function clearAll() {
+  closeBook();
+  await local.clear();
+  await reloadLibrary();
+  toast(t("store.cleared"), "success");
+}
+
+// ---------- language names ----------
+import { langName } from "../config.js";
+import { currentLocale } from "../i18n/index.js";
+export function displayLang(code) {
+  if (code === "auto") return t("lang.auto");
+  try {
+    const base = code.split("-")[0];
+    const name = new Intl.DisplayNames([currentLocale()], { type: "language" }).of(base);
+    if (name && name !== base) return name;
+  } catch {}
+  return langName(code);
+}

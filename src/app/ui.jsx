@@ -1,0 +1,103 @@
+// Small shared components. Text is always rendered by React (escaped); the only
+// raw HTML is the output of md(), which escapes its input first.
+import { forwardRef } from "react";
+import { P } from "../ui/icons.js";
+import { md as mdHtml, hue } from "../ui/dom.js";
+import { t } from "../i18n/index.js";
+
+export function Icon({ name, size = 20, className = "" }) {
+  return (
+    <svg className={`i ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: P[name] || "" }} />
+  );
+}
+
+// Icon-only button: the tooltip text is also its accessible name.
+export const IconBtn = forwardRef(function IconBtn({ icon, size = 20, tip, tipPos, tipAlign, className = "", loading, children, ...rest }, ref) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={`icon-btn ${className}${loading ? " is-loading" : ""}`}
+      data-tip={tip}
+      data-tip-pos={tipPos}
+      data-tip-align={tipAlign}
+      aria-label={tip}
+      disabled={loading || rest.disabled}
+      {...rest}
+    >
+      <Icon name={icon} size={size} />
+      {children}
+    </button>
+  );
+});
+
+export function Btn({ icon, iconSize = 18, label, className = "", loading, children, type = "button", ...rest }) {
+  return (
+    <button type={type} className={`btn ${className}${loading ? " is-loading" : ""}`} disabled={loading || rest.disabled} {...rest}>
+      {icon && <Icon name={icon} size={iconSize} />}
+      {label != null && <span>{label}</span>}
+      {children}
+    </button>
+  );
+}
+
+export const Markdown = ({ text, className = "prose", ...rest }) => <div className={className} {...rest} dangerouslySetInnerHTML={{ __html: mdHtml(text || "") }} />;
+
+export const Skeleton = ({ lines = 4 }) => (
+  <div className="skeleton">
+    {Array.from({ length: lines }, (_, i) => (
+      <span key={i} style={{ width: `${i === lines - 1 ? 55 : 85 + ((i * 7) % 15)}%` }} />
+    ))}
+  </div>
+);
+
+export function ErrorBox({ message, onFix }) {
+  const fixable = /Settings|key|token/i.test(message);
+  return (
+    <div className="error-box" role="alert">
+      <Icon name="alert" size={18} />
+      <div>
+        <p>{message}</p>
+        {fixable && onFix && <Btn className="sm" icon="key" iconSize={14} label={t("err.openSettings")} onClick={onFix} />}
+      </div>
+    </div>
+  );
+}
+
+export function Cover({ title, small }) {
+  const initials = title.replace(/\.pdf$/i, "").split(/[\s_-]+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
+  return (
+    <div className={`cover${small ? " small" : ""}`} style={{ "--h": hue(title) }}>
+      <span>{initials || "?"}</span>
+    </div>
+  );
+}
+
+export function Switch({ checked, onChange, label }) {
+  return (
+    <label className="switch">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className="track" />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+export const Field = ({ label, hint, children }) => (
+  <label className="field">
+    <span className="field-label">{label}</span>
+    {children}
+    {hint && <small className="field-hint">{hint}</small>}
+  </label>
+);
+
+export function Empty({ icon, size = 28, children, className = "" }) {
+  return (
+    <div className={`empty ${className}`}>
+      <div className="empty-orb">
+        <Icon name={icon} size={size} />
+      </div>
+      {children}
+    </div>
+  );
+}

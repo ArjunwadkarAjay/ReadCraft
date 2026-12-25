@@ -122,8 +122,15 @@ export class PdfViewer {
   }
 
   goTo(n) {
-    const slot = this.pages[Math.min(Math.max(1, n), this.numPages)];
-    slot?.el.scrollIntoView({ block: "start" });
+    const target = Math.min(Math.max(1, n), this.numPages);
+    const slot = this.pages[target];
+    if (!slot) return;
+    slot.el.scrollIntoView({ block: "start" });
+    // Report the new page now; the observer would only catch up after the scroll.
+    if (target !== this.currentPage) {
+      this.currentPage = target;
+      this.onPageChange?.(target, this.pdf.numPages);
+    }
   }
 
   async getPageText(n) {

@@ -1,0 +1,478 @@
+// The reader's tool tabs: Explain, Translate, Listen, Ask, Notes, Story.
+import { useEffect, useRef, useState } from "react";
+import { LANGUAGES, getSettings } from "../config.js";
+import { isConfigured } from "../providers/index.js";
+import { download, slugify, toJson, toMarkdown } from "../features/knowledge.js";
+import { t } from "../i18n/index.js";
+import { stripMd } from "../ui/dom.js";
+import { Visualizer } from "../ui/visualizer.js";
+import { app, ask, busy, openMenu, toast, useStore } from "./store.js";
+import { useBusy, useSettings } from "./hooks.js";
+import * as A from "./actions.js";
+import { STORY_STYLES, displayLang, viewer } from "./actions.js";
+import { Btn, Empty, ErrorBox, Icon, IconBtn, Markdown, Skeleton, Switch } from "./ui.jsx";
+import { StoryPlayer } from "./StoryPlayer.jsx";
+
+const fix = () => A.openSettings("providers");
+const quiet = (p) => p?.catch?.(() => {});
+const copy = (text) => navigator.clipboard.writeText(text).then(() => toast(t("common.copied"), "success"));
+
+function ResultCard({ r, note, actions, id }) {
+  if (!r) return null;
+  const quote = r.quote || "";
+  return (
+    <article className={`result enter${r.loading ? " is-loading" : ""}`} key={r.n} id={id}>
+      {note && <div className="result-note">{note}</div>}
+      {quote && <blockquote className="source">{quote.length > 320 ? `${quote.slice(0, 320)}…` : quote}</blockquote>}
+      {r.loading ? <div className="prose" id={`${id?.split("-")[0]}-out`}><Skeleton lines={5} /></div> : r.error ? <div className="prose" id={`${id?.split("-")[0]}-out`}><ErrorBox message={r.error} onFix={fix} /></div> : actions.body}
+      {!r.loading && !r.error && <footer className="result-actions">{actions.buttons}</footer>}
+    </article>
+  );
+}
+
+const ResultButtons = ({ onSave, onListen, onCopy, onRedo }) => (
+  <>
+    <IconBtn className="sm" data-act="save" icon="bookmarkPlus" size={18} tip={t("act.save")} onClick={onSave} />
+    <IconBtn className="sm" data-act="listen" icon="headphones" size={18} tip={t("act.listen")} onClick={onListen} />
+    <IconBtn className="sm" data-act="copy" icon="copy" size={18} tip={t("common.copy")} onClick={onCopy} />
+    <IconBtn className="sm" data-act="redo" icon="refresh" size={18} tip={t("act.redo")} onClick={onRedo} />
+  </>
+);
+
+export function ExplainTab() {
+  const x = useStore((s) => s.explain);
+  const [loading, run] = useBusy();
+  const [summing, runSum] = useBusy();
+  const lang = () => getSettings().reading.targetLang;
+  return (
+    <>
+      <div className="tab-cta">
+        <Btn className="primary grow" id="explain-page" icon="sparkles" label={t("explain.page")} loading={loading} onClick={() => run(() => quiet(A.runExplain(null)))} />
+        <IconBtn id="summarize-page" icon="bookmarkPlus" tip={t("explain.summarize")} loading={summing} onClick={() => runSum(() => quiet(busy(() => A.summarize(viewer.currentPage, viewer.currentPage))))} />
+      </div>
+      {!x ? (
+        <Empty icon="sparkles">
+          <p>{t("explain.empty")}</p>
+        </Empty>
+      ) : (
+        <ResultCard
+          r={x}
+          id="explain-result"
+          actions={{
+            body: <Markdown text={x.text} id="explain-out" />,
+            buttons: (
+              <ResultButtons
+                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "explanation", lang: lang() })}
+                onListen={() => A.runListen(stripMd(x.text), { continuePages: false, lang: lang() })}
+                onCopy={() => copy(x.text)}
+                onRedo={() => quiet(A.runExplain(x.quote || null, x.page))}
+              />
+            ),
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function TranslateTab() {
+  const x = useStore((s) => s.translation);
+  const { reading } = useSettings();
+  const [loading, run] = useBusy();
+  return (
+    <>
+      <div className="lang-route">
+        <label className="chip-select">
+          <select id="source-lang" value={reading.sourceLang} aria-label={t("reading.source")} onChange={(e) => A.setPref("sourceLang", e.target.value)}>
+            {["auto", ...LANGUAGES.map(([c]) => c)].map((c) => (
+              <option key={c} value={c}>
+                {displayLang(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Icon name="arrowRight" size={18} />
+        <span className="chip accent" id="target-chip">
+          {displayLang(reading.targetLang)}
+        </span>
+      </div>
+      <div className="tab-cta">
+        <Btn className="primary grow" id="translate-page" icon="languages" label={t("translate.page")} loading={loading} onClick={() => run(() => quiet(A.runTranslate(null)))} />
+      </div>
+      {!x ? (
+        <Empty icon="languages">
+          <p>{t("translate.empty")}</p>
+        </Empty>
+      ) : (
+        <ResultCard
+          r={x}
+          id="translate-result"
+          note={
+            x.cached && (
+              <>
+                <Icon name="check" size={14} />
+                <span>{t("translate.saved", { page: x.page, lang: displayLang(x.lang) })}</span>
+              </>
+            )
+          }
+          actions={{
+            body: (
+              <div className="prose" id="translate-out">
+                {(x.text || "").split(/\n{2,}/).map((p, i) => (
+                  <p key={i}>{p}</p>
+                ))}
+              </div>
+            ),
+            buttons: (
+              <ResultButtons
+                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang })}
+                onListen={() => A.runListen(x.text, { continuePages: false, lang: x.lang })}
+                onCopy={() => copy(x.text)}
+                onRedo={() => {
+                  if (!x.quote) app.get().book.translations = app.get().book.translations.filter((y) => !(y.page === x.page && y.lang === x.lang));
+                  quiet(A.runTranslate(x.quote || null, x.page));
+                }}
+              />
+            ),
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function ListenTab() {
+  const listening = useStore((s) => s.listening);
+  const status = useStore((s) => s.listenStatus);
+  const error = useStore((s) => s.listenError);
+  const parts = useStore((s) => s.listenParts);
+  const index = useStore((s) => s.listenIndex);
+  const { reading } = useSettings();
+  const canvas = useRef(null);
+  const viz = useRef(null);
+  const textRef = useRef(null);
+  useEffect(() => {
+    viz.current = new Visualizer(canvas.current);
+    A.audio.onAudio = (a) => viz.current.connect(a);
+  }, []);
+  useEffect(() => {
+    if (viz.current) viz.current.playing = listening;
+  }, [listening]);
+  useEffect(() => {
+    textRef.current?.querySelector(`[data-i="${index}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [index]);
+  const tip = t(listening ? "listen.stop" : "listen.play");
+  return (
+    <>
+      <div className={`player${listening ? " playing" : ""}`}>
+        <canvas id="viz" ref={canvas} aria-hidden="true" />
+        <button className="play-btn" id="listen-toggle" data-tip={tip} aria-label={tip} onClick={() => (listening ? A.stopListening() : A.runListen(null))}>
+          <Icon name="play" size={30} className="ic-play" />
+          <Icon name="stop" size={28} className="ic-stop" />
+        </button>
+      </div>
+      <div className="status" id="listen-status" role="status">
+        {error ? <ErrorBox message={error} onFix={fix} /> : status || t("listen.idle")}
+      </div>
+      <div className="row center">
+        <Switch checked={reading.autoContinue} onChange={(v) => A.setPref("autoContinue", v)} label={t("listen.continue")} />
+      </div>
+      <div className="transcript" id="listen-text" ref={textRef}>
+        {parts.map((p, i) => (
+          <span key={i} data-i={i} className={i === index ? "active" : ""}>
+            {p}{" "}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function AskTab() {
+  const chat = useStore((s) => s.chat);
+  const [q, setQ] = useState("");
+  const log = useRef(null);
+  useEffect(() => {
+    log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
+  }, [chat]);
+  const send = (text) => {
+    if (!text.trim()) return;
+    setQ("");
+    quiet(A.askQuestion(text));
+  };
+  return (
+    <>
+      <div className="chat-log" id="chat-log" ref={log} aria-live="polite">
+        {!chat.length && (
+          <Empty icon="chat">
+            <p>{t("ask.empty")}</p>
+            <div className="suggestions">
+              {["ask.s1", "ask.s2", "ask.s3"].map((k) => (
+                <button key={k} className="chip" onClick={() => send(t(k))}>
+                  {t(k)}
+                </button>
+              ))}
+            </div>
+          </Empty>
+        )}
+        {chat.map((m, i) =>
+          m.role === "user" ? (
+            <div key={i} className="msg user">
+              {m.content}
+            </div>
+          ) : m.pending ? (
+            <div key={i} className="msg bot pending">
+              <span className="typing">
+                <i />
+                <i />
+                <i />
+              </span>
+            </div>
+          ) : m.error ? (
+            <div key={i} className="msg bot">
+              <ErrorBox message={m.error} onFix={fix} />
+            </div>
+          ) : (
+            <div key={i} className="msg bot">
+              <Markdown text={m.content} className="" style={{ display: "contents" }} />
+              <div className="msg-actions">
+                <IconBtn className="xs" icon="bookmarkPlus" size={16} tip={t("act.save")} onClick={() => A.addNote({ page: m.page, quote: m.question, note: m.content, kind: "qa", lang: getSettings().reading.targetLang })} />
+                <IconBtn className="xs" icon="copy" size={16} tip={t("common.copy")} onClick={() => copy(m.content)} />
+              </div>
+            </div>
+          ),
+        )}
+      </div>
+      <form
+        className="composer"
+        id="chat-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send(q);
+        }}
+      >
+        <input id="chat-input" autoComplete="off" placeholder={t("ask.ph")} aria-label={t("ask.ph")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <IconBtn type="submit" className="primary" icon="send" size={18} tip={t("ask.send")} />
+      </form>
+    </>
+  );
+}
+
+function PageMap() {
+  const book = useStore((s) => s.book);
+  const page = useStore((s) => s.page);
+  const pages = useStore((s) => s.numPages);
+  useStore((s) => s.rev);
+  if (!book || !pages) return <div className="pagemap" id="pagemap" />;
+  const bucket = Math.ceil(pages / 90);
+  const n = Math.ceil(pages / bucket);
+  const counts = new Array(n).fill(0);
+  const translated = new Array(n).fill(false);
+  book.notes.forEach((x) => counts[Math.floor((x.page - 1) / bucket)]++);
+  book.translations.forEach((x) => (translated[Math.floor((x.page - 1) / bucket)] = true));
+  const max = Math.max(1, ...counts);
+  const cur = Math.floor((page - 1) / bucket);
+  return (
+    <div className="pagemap" id="pagemap" role="group" aria-label={t("kb.mapLabel")}>
+      <div className="pm-bars">
+        {counts.map((c, i) => {
+          const from = i * bucket + 1;
+          const label = bucket > 1 ? `${from}–${Math.min(pages, from + bucket - 1)}` : `${from}`;
+          const tip = t("kb.mapTip", { page: label, n: c });
+          return (
+            <button
+              key={i}
+              className={`pm-bar${i === cur ? " current" : ""}${translated[i] ? " translated" : ""}`}
+              style={{ "--v": c ? 0.18 + (c / max) * 0.82 : 0.06, "--i": i }}
+              data-page={from}
+              data-tip={tip}
+              aria-label={tip}
+              onClick={() => A.goTo(from)}
+            />
+          );
+        })}
+      </div>
+      <div className="pm-legend">
+        <span>1</span>
+        <span className="pm-key">
+          <i className="k-notes" />
+          {t("kb.legendNotes")}
+          <i className="k-tr" />
+          {t("kb.legendTr")}
+        </span>
+        <span>{pages}</span>
+      </div>
+    </div>
+  );
+}
+
+function NoteCard({ n, index }) {
+  const [open, setOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  return (
+    <li className={`kb-card kind-${n.kind}${leaving ? " leaving" : ""}`} data-id={n.id} style={{ "--i": Math.min(index, 12) }} onAnimationEnd={() => leaving && A.deleteNote(n.id)}>
+      <div className="kb-head">
+        <button className="page-link" data-goto={n.page} onClick={() => A.goTo(n.page)}>
+          p.{n.page}
+        </button>
+        <span className="tag">{t(`kind.${n.kind}`)}</span>
+        {n.lang && <span className="field-hint">{displayLang(n.lang)}</span>}
+        <IconBtn className="xs" icon="trash" size={15} tip={t("common.delete")} data-del={n.id} onClick={() => setLeaving(true)} />
+      </div>
+      {n.quote && <blockquote>{n.quote.slice(0, 280)}</blockquote>}
+      {n.note && <Markdown text={n.note} className={`kb-note${open ? "" : " clamp"}`} onClick={() => setOpen(!open)} />}
+    </li>
+  );
+}
+
+export function KnowledgeTab() {
+  const book = useStore((s) => s.book);
+  const filter = useStore((s) => s.kbFilter);
+  useStore((s) => s.rev);
+  const settings = useSettings();
+  if (!book) return null;
+  const notes = book.notes.slice().sort((x, y) => x.page - y.page || x.createdAt.localeCompare(y.createdAt));
+  const kinds = [...new Set(notes.map((n) => n.kind))];
+  const f = filter !== "all" && !kinds.includes(filter) ? "all" : filter;
+  const shown = f === "all" ? notes : notes.filter((n) => n.kind === f);
+  const st = settings.storage;
+  const more = (e) =>
+    openMenu(e.currentTarget, [
+      {
+        icon: "bookmarkPlus",
+        label: t("kb.summarizeRange"),
+        action: async () => {
+          const v = await ask({ title: t("kb.summarizeRange"), message: t("kb.rangeHint"), input: `${viewer.currentPage}-${Math.min(viewer.numPages, viewer.currentPage + 2)}`, ok: t("kb.summarize") });
+          const [a, b] = (v || "").split(/[-–,\s]+/).map(Number);
+          if (a) quiet(busy(() => A.summarize(a, b || a)));
+        },
+      },
+      { sep: true },
+      { icon: "download", label: t("kb.exportMd"), action: () => download(`${slugify(book.title)}.knowledge.md`, toMarkdown(book), "text/markdown") },
+      { icon: "download", label: t("kb.exportJson"), action: () => download(`${slugify(book.title)}.knowledge.json`, toJson(book), "application/json") },
+      { sep: true },
+      { icon: "github", label: t("kb.syncGithub"), disabled: !(st.github.repo && st.github.token), hint: st.github.repo ? "" : t("store.notSet"), action: () => quiet(busy(() => A.syncTo("github"))) },
+      { icon: "cloud", label: t("kb.syncDrive"), disabled: !st.gdrive.clientId, hint: st.gdrive.clientId ? "" : t("store.notSet"), action: () => quiet(busy(() => A.syncTo("gdrive"))) },
+    ]);
+  return (
+    <>
+      <div className="kb-top">
+        <div className="stats" id="kb-stats">
+          <strong>{notes.length}</strong> {t("kb.notes")} · <strong>{new Set(notes.map((n) => n.page)).size}</strong> {t("kb.pages")}
+        </div>
+        <span className="spacer" />
+        <Btn className="primary sm" id="kb-copy" icon="copy" iconSize={16} label={t("kb.copy")} onClick={() => navigator.clipboard.writeText(toMarkdown(book)).then(() => toast(t("kb.copied"), "success"))} />
+        <IconBtn className="sm" id="kb-more" icon="more" size={18} tip={t("common.more")} onClick={more} />
+      </div>
+      <PageMap />
+      <div className="chips scroll" id="kb-filters">
+        {["all", ...kinds].map((k) => (
+          <button key={k} className={`chip${f === k ? " active" : ""}`} data-k={k} onClick={() => app.set({ kbFilter: k })}>
+            {t(`kind.${k}`)}
+            <small>{k === "all" ? notes.length : notes.filter((n) => n.kind === k).length}</small>
+          </button>
+        ))}
+      </div>
+      <ul className="kb-list" id="kb-list">
+        {shown.length ? (
+          shown.map((n, i) => <NoteCard key={n.id} n={n} index={i} />)
+        ) : (
+          <li className="empty">
+            <div className="empty-orb">
+              <Icon name="bookmark" size={26} />
+            </div>
+            <p>{t("kb.empty")}</p>
+          </li>
+        )}
+      </ul>
+    </>
+  );
+}
+
+export function StoryTab({ active }) {
+  const book = useStore((s) => s.book);
+  const story = useStore((s) => s.story);
+  const status = useStore((s) => s.storyStatus);
+  const panels = useStore((s) => s.storyPanels);
+  const style = useStore((s) => s.storyStyle);
+  const page = useStore((s) => s.page);
+  const numPages = useStore((s) => s.numPages);
+  useStore((s) => s.rev);
+  const [range, setRange] = useState({ from: 1, to: 1 });
+  useEffect(() => {
+    if (active) setRange({ from: page, to: page });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, book?.id]);
+  const stories = book?.stories || [];
+  const make = () => {
+    const from = Number(range.from) || page;
+    const to = Math.min(numPages, Math.max(from, Number(range.to) || from));
+    quiet(A.runStory(null, from, to));
+  };
+  return (
+    <>
+      {!story && status !== "writing" && (
+        <div id="story-setup" className="story-setup">
+          <div className="row between">
+            <span className="field-label">{t("story.pages")}</span>
+            <span className="range">
+              <input id="story-from" type="number" min="1" max={numPages} aria-label={t("story.pages")} value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
+              <span>–</span>
+              <input id="story-to" type="number" min="1" max={numPages} aria-label={t("story.pages")} value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+            </span>
+          </div>
+          <div className="row between">
+            <span className="field-label">{t("story.panels")}</span>
+            <div className="seg sm" id="story-panels" role="radiogroup" aria-label={t("story.panels")}>
+              {[3, 4, 6].map((v) => (
+                <button key={v} role="radio" aria-checked={panels === v} className={panels === v ? "active" : ""} onClick={() => app.set({ storyPanels: v })}>
+                  {v}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="style-chips" id="story-styles">
+            {STORY_STYLES.map(([emoji, key], i) => (
+              <button key={key} className={`style-chip${style === i ? " active" : ""}`} aria-pressed={style === i} onClick={() => app.set({ storyStyle: i })}>
+                <span>{emoji}</span>
+                {t(key)}
+              </button>
+            ))}
+          </div>
+          <Btn className="primary block" id="story-make" icon="wand" label={t("story.make")} onClick={make} />
+          <p className="field-hint" id="story-hint">
+            {isConfigured("image") ? "" : t("story.noImages")}
+          </p>
+        </div>
+      )}
+      <div id="story-out">
+        {status === "writing" && (
+          <div className="story-loading">
+            <Skeleton lines={3} />
+            <p className="field-hint">
+              <Icon name="wand" size={16} /> {t("story.writing")}
+            </p>
+          </div>
+        )}
+        {status?.error && <ErrorBox message={status.error} onFix={fix} />}
+        {story && <StoryPlayer story={story} onClose={() => app.set({ story: null })} />}
+      </div>
+      {stories.length > 0 && (
+        <div id="story-saved">
+          <h4 className="section-title">{t("story.saved")}</h4>
+          <div className="story-cards">
+            {stories
+              .slice()
+              .reverse()
+              .map((s) => (
+                <button key={s.createdAt} className="story-card" onClick={() => app.set({ story: s, storyStatus: null })}>
+                  {s.panels[0]?.image ? <img src={s.panels[0].image} alt="" /> : <span className="emoji">{s.panels[0]?.emoji || "✨"}</span>}
+                  <span>{s.title}</span>
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
