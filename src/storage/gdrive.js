@@ -63,10 +63,47 @@ export function createDriveStore({ apiKey = "", clientId = "", folderId = "" }) 
       return { name: meta.name || "Drive document.pdf", bytes: new Uint8Array(await res.arrayBuffer()) };
     },
 
-    async writeFile(name, content, mime = "application/json") {
+    // Mirror files into nested Drive folders under readcraft/: [{ path: "stories/bio/x.json", content, mime }]
+    async syncTree(files) {
       const t = await token();
-      const metadata = { name, ...(folderId ? { parents: [parseDriveId(folderId)] } : {}) };
-      const parent = folderId ? parseDriveId(folderId) : null;
+      const auth = { Authorization: `Bearer ${t}` };
+      const cache = new Map();
+      const ensure = async (parts, parent) => {
+        let cur = parent;
+        for (const name of parts) {
+          const key = `${cur}/${name}`;
+          if (!cache.has(key)) {
+            const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false${cur ? ` and '${cur}' in parents` : ""}`);
+            const found = await fetch(`${DRIVE}/files?q=${q}&fields=files(id)`, { headers: auth }).then((r) => r.json());
+            let id = found.files?.[0]?.id;
+            if (!id) {
+              const res = await fetch(`${DRIVE}/files?fields=id`, {
+                method: "POST",
+                headers: { ...auth, "Content-Type": "application/json" },
+                body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder", ...(cur ? { parents: [cur] } : {}) }),
+              });
+              if (!res.ok) throw new Error(`Drive ${res.status}: ${await res.text()}`);
+              id = (await res.json()).id;
+            }
+            cache.set(key, id);
+          }
+          cur = cache.get(key);
+        }
+        return cur;
+      };
+      const rootId = await ensure(["readcraft"], folderId ? parseDriveId(folderId) : null);
+      for (const f of files) {
+        const parts = f.path.split("/");
+        const name = parts.pop();
+        await this.writeFile(name, f.content, f.mime, await ensure(parts, rootId));
+      }
+      return { count: files.length };
+    },
+
+    async writeFile(name, content, mime = "application/json", parentId) {
+      const t = await token();
+      const parent = parentId || (folderId ? parseDriveId(folderId) : null);
+      const metadata = { name, ...(parent ? { parents: [parent] } : {}) };
       const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and trashed=false${parent ? ` and '${parent}' in parents` : ""}`);
       const found = await fetch(`${DRIVE}/files?q=${q}&fields=files(id)`, { headers: { Authorization: `Bearer ${t}` } })
         .then((r) => (r.ok ? r.json() : { files: [] }));

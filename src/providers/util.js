@@ -29,10 +29,14 @@ export function base64ToBlob(b64, mime) {
   return new Blob([bytes], { type: mime });
 }
 
+// Optional hook so the UI can visualise audio (set by the app, ignored by providers).
+export const playback = { onAudio: null };
+
 // A playable clip with a uniform interface across providers.
 export function clipFromBlob(blob) {
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
+  playback.onAudio?.(audio);
   return {
     blob,
     play: () =>

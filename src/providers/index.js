@@ -6,6 +6,7 @@ import { createOpenAICompatibleProvider } from "./openaiCompatible.js";
 import { createHuggingFaceProvider } from "./huggingface.js";
 import { createBrowserProvider } from "./browser.js";
 import { chunkText } from "./util.js";
+export { playback } from "./util.js";
 
 const FACTORIES = {
   sarvam: createSarvamProvider,
@@ -74,6 +75,7 @@ export const ai = {
       }
     })();
     return {
+      parts,
       done,
       stop() {
         stopped = true;

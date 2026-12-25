@@ -33,10 +33,18 @@ export class PdfViewer {
     }, { root: container, threshold: [0.25, 0.5, 0.75] });
   }
 
-  async open(bytes) {
+  // fit: start at the default zoom, shrunk so the page fits narrow screens.
+  async open(bytes, { fit = false } = {}) {
     this.close();
-    this.pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+    this.task = pdfjsLib.getDocument({ data: bytes.slice() });
+    this.pdf = await this.task.promise;
     const first = await this.pdf.getPage(1);
+    if (fit) {
+      const cs = getComputedStyle(this.container);
+      const room = this.container.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const natural = first.getViewport({ scale: 1 }).width;
+      this.scale = room > 0 ? Math.max(0.5, Math.min(1.25, room / natural)) : 1.25;
+    }
     const vp = first.getViewport({ scale: this.scale });
     for (let n = 1; n <= this.pdf.numPages; n++) {
       const el = document.createElement("div");
@@ -57,7 +65,9 @@ export class PdfViewer {
   close() {
     this.renderObserver.disconnect();
     this.pageObserver.disconnect();
-    this.pdf?.destroy();
+    // pdf.js v6 tears a document down through its loading task.
+    this.task?.destroy().catch(() => {});
+    this.task = null;
     this.pdf = null;
     this.pages = [];
     this.textCache.clear();
