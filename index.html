@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ReadCraft</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>" />
+  </head>
+  <body>
+    <header class="topbar">
+      <button class="icon" id="toggle-library" title="Library">☰</button>
+      <strong class="brand">ReadCraft</strong>
+      <div class="open-group">
+        <label class="btn">Open PDF<input type="file" id="file-input" accept="application/pdf" hidden /></label>
+        <button id="open-url">From URL</button>
+        <button id="open-github">From GitHub</button>
+        <button id="open-drive">From Drive</button>
+      </div>
+      <span class="spacer"></span>
+      <div class="pager" hidden>
+        <button class="icon" id="prev" title="Previous page">‹</button>
+        <input id="page-input" type="number" min="1" value="1" /> <span id="page-count">/ 0</span>
+        <button class="icon" id="next" title="Next page">›</button>
+        <button class="icon" id="zoom-out" title="Zoom out">−</button>
+        <button class="icon" id="zoom-in" title="Zoom in">+</button>
+      </div>
+      <button class="icon" id="open-settings" title="Settings">⚙</button>
+    </header>
+
+    <main class="layout">
+      <aside class="library" id="library" hidden>
+        <h3>Library</h3>
+        <ul id="book-list"></ul>
+        <div id="remote-list"></div>
+      </aside>
+
+      <section class="viewer-wrap">
+        <div id="welcome" class="welcome">
+          <h1>Read anything, your way.</h1>
+          <p>Open a PDF (book, paper, notes) and select text to <b>simplify</b> it, <b>translate</b> it into 22 Indian languages,
+            <b>listen</b> to it, <b>save</b> it to your knowledge base, or turn it into a <b>visual story</b>.</p>
+          <ol>
+            <li>Open <b>⚙ Settings</b> and paste your Sarvam API key (or connect any OpenAI-compatible provider).</li>
+            <li>Open a PDF from your computer, a URL, a GitHub repo, or Google Drive.</li>
+            <li>Select text, or use the panel on the right for whole pages.</li>
+          </ol>
+        </div>
+        <div id="viewer" class="viewer"></div>
+        <div id="sel-toolbar" class="sel-toolbar" hidden>
+          <button data-act="explain">💡 Explain</button>
+          <button data-act="translate">🌐 Translate</button>
+          <button data-act="listen">🔊 Listen</button>
+          <button data-act="highlight">🖍 Highlight</button>
+          <button data-act="note">📝 Note</button>
+          <button data-act="story">🎬 Story</button>
+        </div>
+      </section>
+
+      <aside class="panel" id="panel" hidden>
+        <nav class="tabs">
+          <button data-tab="explain" class="active">Explain</button>
+          <button data-tab="translate">Translate</button>
+          <button data-tab="listen">Listen</button>
+          <button data-tab="ask">Ask</button>
+          <button data-tab="knowledge">Knowledge</button>
+          <button data-tab="story">Story</button>
+        </nav>
+        <div class="panel-prefs">
+          <label>Language <select id="pref-lang"></select></label>
+          <label>Level
+            <select id="pref-level">
+              <option value="kid">Like I'm 10</option>
+              <option value="simple">Simple</option>
+              <option value="student">Student</option>
+              <option value="expert">Expert</option>
+            </select>
+          </label>
+        </div>
+
+        <section class="tab" data-tab="explain">
+          <div class="actions">
+            <button id="explain-page" class="primary">Explain this page</button>
+            <button id="summarize-page">Summarise page → Knowledge</button>
+          </div>
+          <div id="explain-source" class="quote" hidden></div>
+          <div id="explain-out" class="output"></div>
+          <div class="actions"><button id="explain-save" hidden>Save to knowledge</button><button id="explain-listen" hidden>🔊 Listen</button></div>
+        </section>
+
+        <section class="tab" data-tab="translate" hidden>
+          <div class="actions">
+            <button id="translate-page" class="primary">Translate this page</button>
+            <label class="inline">From <select id="source-lang"></select></label>
+          </div>
+          <div id="translate-source" class="quote" hidden></div>
+          <div id="translate-out" class="output"></div>
+          <div class="actions"><button id="translate-save" hidden>Save to knowledge</button><button id="translate-listen" hidden>🔊 Listen</button></div>
+        </section>
+
+        <section class="tab" data-tab="listen" hidden>
+          <p class="muted">Reads the page aloud in the selected language (translating first if needed).</p>
+          <div class="actions">
+            <button id="listen-page" class="primary">▶ Read this page</button>
+            <button id="listen-stop">■ Stop</button>
+          </div>
+          <label class="inline"><input type="checkbox" id="listen-continue" checked /> Continue to next page</label>
+          <div id="listen-status" class="muted"></div>
+          <div id="listen-text" class="output small"></div>
+        </section>
+
+        <section class="tab" data-tab="ask" hidden>
+          <div id="chat-log" class="chat-log"></div>
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" placeholder="Ask about this page or your notes…" autocomplete="off" />
+            <button class="primary">Ask</button>
+          </form>
+        </section>
+
+        <section class="tab" data-tab="knowledge" hidden>
+          <div class="actions wrap">
+            <button id="kb-copy" class="primary">Copy for AI</button>
+            <button id="kb-md">Export .md</button>
+            <button id="kb-json">Export .json</button>
+            <button id="kb-github">Sync to GitHub</button>
+            <button id="kb-drive">Save to Drive</button>
+          </div>
+          <div class="actions">
+            <label class="inline">Summarise pages <input id="sum-from" type="number" min="1" value="1" /> – <input id="sum-to" type="number" min="1" value="1" /></label>
+            <button id="kb-summarize">Add summary</button>
+          </div>
+          <ul id="kb-list" class="kb-list"></ul>
+        </section>
+
+        <section class="tab" data-tab="story" hidden>
+          <div class="grid2">
+            <label>Pages <span class="inline"><input id="story-from" type="number" min="1" value="1" /> – <input id="story-to" type="number" min="1" value="1" /></span></label>
+            <label>Panels <input id="story-panels" type="number" min="3" max="8" value="4" /></label>
+            <label class="span2">Style
+              <select id="story-style">
+                <option>comic strip with friendly characters</option>
+                <option>Panchatantra-style fable with animals</option>
+                <option>Indian folk tale with warm watercolour art</option>
+                <option>sci-fi adventure</option>
+                <option>manga</option>
+                <option>children's picture book</option>
+              </select>
+            </label>
+          </div>
+          <div class="actions">
+            <button id="story-make" class="primary">🎬 Make story</button>
+            <button id="story-listen" hidden>🔊 Narrate</button>
+          </div>
+          <p id="story-hint" class="muted"></p>
+          <div id="story-out"></div>
+          <h4>Saved stories</h4>
+          <ul id="story-list" class="kb-list"></ul>
+        </section>
+      </aside>
+    </main>
+
+    <dialog id="settings"></dialog>
+    <div id="toast" class="toast"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

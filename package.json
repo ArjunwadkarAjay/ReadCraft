@@ -1,0 +1,31 @@
+{
+  "name": "readcraft",
+  "version": "0.1.0",
+  "description": "AI-first reader: simplify, translate, listen, collect knowledge and visualize books and papers",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "hello": "node --env-file=.env scripts/sarvam-hello.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ArjunwadkarAjay/ReadCraft.git"
+  },
+  "author": "",
+  "license": "Apache-2.0",
+  "bugs": {
+    "url": "https://github.com/ArjunwadkarAjay/ReadCraft/issues"
+  },
+  "homepage": "https://github.com/ArjunwadkarAjay/ReadCraft#readme",
+  "dependencies": {
+    "openai": "^7.82.1",
+    "pdfjs-dist": "^6.5.438",
+    "sarvamai": "^1.1.25"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  },
+  "private": true,
+  "type": "module"
+}

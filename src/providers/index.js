@@ -1,0 +1,95 @@
+// The single seam between features and AI vendors. Features call `ai.*`;
+// which vendor answers is decided by Settings → Routing (or VITE_* defaults).
+import { getSettings, langName } from "../config.js";
+import { createSarvamProvider } from "./sarvam.js";
+import { createOpenAICompatibleProvider } from "./openaiCompatible.js";
+import { createHuggingFaceProvider } from "./huggingface.js";
+import { createBrowserProvider } from "./browser.js";
+import { chunkText } from "./util.js";
+
+const FACTORIES = {
+  sarvam: createSarvamProvider,
+  "openai-compatible": createOpenAICompatibleProvider,
+  huggingface: createHuggingFaceProvider,
+  browser: createBrowserProvider,
+};
+
+const cache = new Map();
+
+function resolve(capability) {
+  const s = getSettings();
+  const route = s.routing[capability];
+  if (!route?.connection) throw new Error(`No provider is set for “${capability}”. Choose one in Settings → Routing.`);
+  const conn = s.connections.find((c) => c.id === route.connection);
+  if (!conn) throw new Error(`The connection for “${capability}” no longer exists. Check Settings → Routing.`);
+  const key = JSON.stringify(conn);
+  if (!cache.has(key)) cache.set(key, FACTORIES[conn.type](conn));
+  const provider = cache.get(key);
+  if (!provider[capability === "chat" ? "chat" : capability]) {
+    throw new Error(`“${conn.name}” can't do ${capability}. Pick another connection in Settings → Routing.`);
+  }
+  return { provider, route, conn };
+}
+
+export function isConfigured(capability) {
+  try {
+    resolve(capability);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const ai = {
+  async chat(messages, { json = false, maxTokens } = {}) {
+    const { provider, route } = resolve("chat");
+    return provider.chat({ messages, model: route.model, json, maxTokens });
+  },
+
+  async translate(text, { source, target }) {
+    if (source === target) return text;
+    const { provider, route } = resolve("translate");
+    const parts = chunkText(text, provider.limits.translate || 1900);
+    const out = [];
+    for (const part of parts) out.push(await provider.translate({ text: part, source, target, model: route.model }));
+    return out.join(" ");
+  },
+
+  // Returns an async iterator-like player that speaks long text chunk by chunk.
+  speak(text, { lang, onProgress } = {}) {
+    const { provider, route } = resolve("tts");
+    const parts = chunkText(text, provider.limits.tts || 2400);
+    let current = null;
+    let stopped = false;
+    const done = (async () => {
+      let next = parts.length ? provider.tts({ text: parts[0], lang, voice: route.voice, model: route.model }) : null;
+      for (let i = 0; i < parts.length && !stopped; i++) {
+        current = await next;
+        // Prefetch the next chunk while this one plays.
+        next = i + 1 < parts.length ? provider.tts({ text: parts[i + 1], lang, voice: route.voice, model: route.model }) : null;
+        onProgress?.(i + 1, parts.length);
+        if (stopped) break;
+        await current.play();
+        current.dispose?.();
+      }
+    })();
+    return {
+      done,
+      stop() {
+        stopped = true;
+        current?.stop();
+      },
+    };
+  },
+
+  async image(prompt) {
+    const { provider, route } = resolve("image");
+    return provider.image({ prompt, model: route.model || undefined });
+  },
+
+  langName,
+};
+
+export function clearProviderCache() {
+  cache.clear();
+}
