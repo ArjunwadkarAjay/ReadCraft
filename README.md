@@ -73,9 +73,31 @@ npm install
 npm run dev        # local dev server
 npm run build      # static site in dist/
 npm run hello      # one Sarvam chat call from Node, using SARVAM_API_KEY in .env
+npm run desktop    # open the app in Electron
+npm run desktop:build  # desktop installers for this OS, in release/
 ```
 
-The site has two pages: `index.html` is the intro page and `app/index.html` is the reader app.
+The site has two pages: `index.html` is the intro page and `app/index.html` is the reader app (React).
+
+## Desktop app
+
+The same app runs as a desktop app for Windows, macOS and Linux, keeping the library as
+files in `Documents/ReadCraft/`. Download installers from Releases, or build them with
+the manual **Build desktop app** workflow. See [docs/desktop.md](docs/desktop.md).
+
+## Browser agents (WebMCP)
+
+In browsers with [WebMCP](https://developer.chrome.com/docs/ai/webmcp), the app offers
+its actions to the browser's AI agent as tools: list and open books, go to a page, read
+page text, explain, translate, read aloud, ask questions, add and list notes, summarise,
+and make stories. Book tools are offered only while a book is open, and nothing that
+deletes data is exposed. See `src/app/AgentTools.jsx`.
+
+## Agent skills in the repo
+
+`.claude/skills/` holds the skills Claude Code uses when working on this repo: Chrome's
+*Modern Web Guidance* (UI components, accessibility, WebMCP; Apache-2.0) and
+`readcraft-ui`, this project's own UI, tooltip and WebMCP conventions.
 
 ## Deploy to GitHub Pages
 
@@ -85,6 +107,8 @@ The site has two pages: `index.html` is the intro page and `app/index.html` is t
 - you start it by hand from **Actions → Deploy to GitHub Pages → Run workflow** (only runs from `main`).
 
 One-time setup: in the repo go to **Settings → Pages** and set **Source** to **GitHub Actions**.
+The workflow also tries to turn Pages on itself; if the first run fails at *configure-pages*
+with "Not Found", Pages is still off: do the setup above and re-run.
 The site is then served at `https://<owner>.github.io/ReadCraft/`, with the app at `/ReadCraft/app/`.
 
-Code map: `src/providers/` (AI), `src/storage/` (IndexedDB, GitHub, Drive, backups), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (views, settings, theme, icons, dialogs), `src/i18n/` (UI strings), `src/landing/` (intro page).
+Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, GitHub, Drive, backups), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).

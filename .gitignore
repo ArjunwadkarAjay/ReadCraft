@@ -6,3 +6,4 @@
 # deps / build
 node_modules/
 dist/
+release/

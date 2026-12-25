@@ -1,0 +1,94 @@
+// Tiny external store for app state, read in components with useStore(selector).
+// Imperative services (pdf viewer, audio, AI) live in actions.js and write here.
+import { useSyncExternalStore } from "react";
+
+export function createStore(initial) {
+  let state = initial;
+  const listeners = new Set();
+  return {
+    get: () => state,
+    set(patch) {
+      const next = typeof patch === "function" ? patch(state) : patch;
+      state = { ...state, ...next };
+      listeners.forEach((l) => l());
+    },
+    subscribe(l) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+}
+
+export const app = createStore({
+  ready: false,
+  view: "library", // library | reader
+  book: null, // current book (mutated in place; bump `rev` after changes)
+  rev: 0,
+  libRev: 0, // bump to re-read the library tree
+  page: 1,
+  numPages: 0,
+  zoom: 1.25,
+  tab: "explain",
+  panelOpen: true,
+  panelFull: false,
+  selection: null,
+  toolbar: null, // { left, top } | null
+  explain: null, // { quote, loading, text, error, page, n }
+  translation: null, // { quote, loading, text, error, page, lang, cached, n }
+  chat: [], // [{ role, content, pending?, error? }]
+  listening: false,
+  listenStatus: "",
+  listenError: "",
+  listenParts: [],
+  listenIndex: -1,
+  kbFilter: "all",
+  storyPanels: 4,
+  storyStyle: 0,
+  storyStatus: null, // null | "writing" | { error }
+  story: null, // story shown in the player
+  addOpen: false,
+  addFolder: "library",
+  settingsOpen: false,
+  settingsSection: "appearance",
+  libFolder: "library",
+});
+
+export function useStore(selector = (s) => s) {
+  return useSyncExternalStore(app.subscribe, () => selector(app.get()));
+}
+
+// Store for transient UI: toasts, the ask dialog and the popover menu.
+export const ui = createStore({ toasts: [], ask: null, menu: null });
+export const useUi = (selector) => useSyncExternalStore(ui.subscribe, () => selector(ui.get()));
+
+let toastId = 0;
+export function toast(message, kind = "info") {
+  const id = ++toastId;
+  ui.set((s) => ({ toasts: [...s.toasts, { id, message, kind }] }));
+  setTimeout(() => dismissToast(id), kind === "error" ? 7000 : 3200);
+}
+export function dismissToast(id) {
+  ui.set((s) => ({ toasts: s.toasts.map((x) => (x.id === id ? { ...x, leaving: true } : x)) }));
+  setTimeout(() => ui.set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })), 260);
+}
+
+// Promise-based replacement for prompt/confirm, rendered by <AskDialog/>.
+export function ask(opts) {
+  return new Promise((resolve) => ui.set({ ask: { ...opts, resolve } }));
+}
+export const confirmAsk = (opts) => ask(opts).then(Boolean);
+
+// items: [{ icon, label, action, danger, disabled, hint, active } | { sep: true } | { header }]
+export const openMenu = (anchor, items) => ui.set({ menu: { anchor, items, id: Date.now() } });
+export const closeMenu = () => ui.set({ menu: null });
+
+// Run an async action, showing errors as toasts. Returns the result or throws.
+export async function busy(fn) {
+  try {
+    return await fn();
+  } catch (e) {
+    console.error(e);
+    toast(e.message || String(e), "error");
+    throw e;
+  }
+}

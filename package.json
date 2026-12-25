@@ -1,18 +1,23 @@
 {
   "name": "readcraft",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "AI-first reader: simplify, translate, listen, collect knowledge and visualize books and papers",
+  "main": "electron/main.mjs",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "hello": "node --env-file=.env scripts/sarvam-hello.mjs"
+    "hello": "node --env-file=.env scripts/sarvam-hello.mjs",
+    "desktop": "vite build && electron .",
+    "desktop:build": "vite build && electron-builder --publish never"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ArjunwadkarAjay/ReadCraft.git"
   },
-  "author": "",
+  "author": {
+    "name": "ReadCraft"
+  },
   "license": "Apache-2.0",
   "bugs": {
     "url": "https://github.com/ArjunwadkarAjay/ReadCraft/issues"
@@ -21,10 +26,58 @@
   "dependencies": {
     "openai": "^7.82.1",
     "pdfjs-dist": "^6.5.438",
-    "sarvamai": "^1.1.25"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sarvamai": "^1.1.25",
+    "use-webmcp-tool": "^0.5.0"
   },
   "devDependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "vite": "^8.4.6"
+  },
+  "build": {
+    "appId": "app.readcraft.desktop",
+    "productName": "ReadCraft",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json",
+      "!**/node_modules/**"
+    ],
+    "asar": true,
+    "artifactName": "ReadCraft-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.education"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Education",
+      "maintainer": "ReadCraft",
+      "desktopName": "readcraft.desktop",
+      "syncDesktopName": true
+    },
+    "npmRebuild": false
   },
   "private": true,
   "type": "module"

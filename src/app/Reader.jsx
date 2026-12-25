@@ -1,0 +1,316 @@
+// Reader: pdf.js stage, page dock, selection toolbar, tool panel (side panel on
+// desktop, draggable bottom sheet on phones) and the tab rail / tab bar.
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { LANGUAGES } from "../config.js";
+import { LEVELS } from "../features/prompts.js";
+import { t } from "../i18n/index.js";
+import { app, ask, useStore } from "./store.js";
+import { PHONE, useMedia, useSettings } from "./hooks.js";
+import { addNote, attachViewer, displayLang, goTo, runExplain, runListen, runStory, runTranslate, setPanel, setPref, setZoom, showTab, viewer } from "./actions.js";
+import { Icon, IconBtn } from "./ui.jsx";
+import { AskTab, ExplainTab, KnowledgeTab, ListenTab, StoryTab, TranslateTab } from "./Tabs.jsx";
+
+export const TABS = [
+  ["explain", "sparkles"],
+  ["translate", "languages"],
+  ["listen", "headphones"],
+  ["ask", "chat"],
+  ["knowledge", "bookmark"],
+  ["story", "film"],
+];
+
+function Dock() {
+  const page = useStore((s) => s.page);
+  const numPages = useStore((s) => s.numPages);
+  const zoom = useStore((s) => s.zoom);
+  return (
+    <div className="dock glass" id="dock">
+      <IconBtn className="sm" id="prev" icon="chevronLeft" size={18} tip={t("tip.prev")} onClick={() => goTo(page - 1)} />
+      <span className="pageinfo">
+        <input id="page-input" type="number" min="1" max={numPages} aria-label="Page" key={page} defaultValue={page} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} onBlur={(e) => Number(e.target.value) !== page && goTo(Number(e.target.value))} />
+        <span id="page-count">/ {numPages}</span>
+      </span>
+      <IconBtn className="sm" id="next" icon="chevronRight" size={18} tip={t("tip.next")} onClick={() => goTo(page + 1)} />
+      <span className="dock-sep" />
+      <IconBtn className="sm" id="zoom-out" icon="minus" size={18} tip={t("tip.zoomOut")} onClick={() => setZoom(zoom - 0.25)} />
+      <span id="zoom-label" className="zoom-label">
+        {Math.round(zoom * 100)}%
+      </span>
+      <IconBtn className="sm" id="zoom-in" icon="plus" size={18} tip={t("tip.zoomIn")} onClick={() => setZoom(zoom + 0.25)} />
+    </div>
+  );
+}
+
+const SEL_ACTIONS = [
+  ["explain", "sparkles", "sel.explain"],
+  ["translate", "languages", "sel.translate"],
+  ["listen", "headphones", "sel.listen"],
+  null,
+  ["highlight", "highlighter", "sel.highlight"],
+  ["note", "pencil", "sel.note"],
+  ["story", "film", "sel.story"],
+];
+
+function SelectionToolbar({ stageRef, panelRef }) {
+  const toolbar = useStore((s) => s.toolbar);
+  const ref = useRef(null);
+  const phone = useMedia(PHONE);
+  const coarse = useMedia("(pointer: coarse)");
+
+  // Position from the current selection; phones centre the bar above the sheet.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const sel = app.get().selection;
+    if (!toolbar || !el || !sel) return;
+    const stage = stageRef.current.getBoundingClientRect();
+    if (phone) {
+      const limit = app.get().panelOpen ? panelRef.current.getBoundingClientRect().top : stage.bottom - 72;
+      let top = limit - stage.top - el.offsetHeight - 12;
+      if (sel.bounds.bottom > stage.top + top - 8) top = 10;
+      el.style.left = "";
+      el.style.top = `${Math.max(10, top)}px`;
+      return;
+    }
+    const w = el.offsetWidth;
+    const x = Math.min(stage.width - w - 12, Math.max(12, sel.bounds.left + sel.bounds.width / 2 - stage.left - w / 2));
+    const above = sel.bounds.top - stage.top - 56;
+    el.style.left = `${x}px`;
+    el.style.top = `${above > 8 ? above : sel.bounds.bottom - stage.top + 10}px`;
+  }, [toolbar, phone, stageRef, panelRef]);
+
+  useEffect(() => {
+    let timer;
+    const place = () => {
+      const sel = viewer?.getSelection();
+      app.set(sel?.text ? { selection: sel, toolbar: { at: Date.now() } } : { toolbar: null });
+    };
+    const onChange = () => {
+      clearTimeout(timer);
+      const s = window.getSelection();
+      if (!s?.toString().trim()) return (timer = setTimeout(() => app.set({ toolbar: null }), 120));
+      // Touch selection has no mouseup: wait for the handles to settle.
+      if (coarse && document.getElementById("viewer")?.contains(s.anchorNode)) timer = setTimeout(place, 400);
+    };
+    const onUp = () => setTimeout(place);
+    const v = document.getElementById("viewer");
+    document.addEventListener("selectionchange", onChange);
+    v.addEventListener("mouseup", onUp);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("selectionchange", onChange);
+      v.removeEventListener("mouseup", onUp);
+    };
+  }, [coarse]);
+
+  const act = async (a) => {
+    const sel = app.get().selection;
+    if (!sel) return;
+    app.set({ toolbar: null });
+    window.getSelection().removeAllRanges();
+    const quiet = (p) => p.catch(() => {});
+    if (a === "explain") showTab("explain"), quiet(runExplain(sel.text, sel.page));
+    if (a === "translate") showTab("translate"), quiet(runTranslate(sel.text, sel.page));
+    if (a === "listen") runListen(sel.text, { continuePages: false });
+    if (a === "highlight") addNote({ page: sel.page, quote: sel.text, kind: "highlight", rects: sel.rects });
+    if (a === "note") {
+      const note = await ask({ title: t("note.title"), quote: sel.text, textarea: "", ok: t("note.save") });
+      if (note !== null) addNote({ page: sel.page, quote: sel.text, note, kind: "note", rects: sel.rects });
+    }
+    if (a === "story") showTab("story"), quiet(runStory(sel.text, sel.page, sel.page));
+  };
+
+  return (
+    <div
+      id="sel-toolbar"
+      ref={ref}
+      className="sel-toolbar glass"
+      role="toolbar"
+      aria-label={t("sel.explain")}
+      hidden={!toolbar}
+      onPointerDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {SEL_ACTIONS.map((x, i) =>
+        x ? (
+          <button key={x[0]} data-act={x[0]} data-tip={t(x[2])} aria-label={t(x[2])} onClick={() => act(x[0])}>
+            <Icon name={x[1]} size={18} />
+          </button>
+        ) : (
+          <span key={i} className="dock-sep" />
+        ),
+      )}
+    </div>
+  );
+}
+
+// Phones: drag the sheet down to close, up to expand; tap the handle to toggle.
+function useSheetGestures(panelRef, handles) {
+  const phone = useMedia(PHONE);
+  useEffect(() => {
+    const panel = panelRef.current;
+    let start = null;
+    const begin = (e) => {
+      if (!phone || e.target.closest("select, input, button:not(#sheet-handle)")) return;
+      start = { y: e.clientY, t: performance.now(), moved: false };
+      panel.classList.add("dragging");
+      e.target.setPointerCapture?.(e.pointerId);
+    };
+    const move = (e) => {
+      if (!start) return;
+      const dy = e.clientY - start.y;
+      if (Math.abs(dy) > 4) start.moved = true;
+      panel.style.setProperty("--drag", `${Math.max(dy, -120)}px`);
+    };
+    const end = (e) => {
+      if (!start) return;
+      const dy = e.clientY - start.y;
+      const fast = Math.abs(dy) / (performance.now() - start.t) > 0.5;
+      panel.classList.remove("dragging");
+      panel.style.removeProperty("--drag");
+      const full = app.get().panelFull;
+      if (!start.moved) app.set({ panelFull: !full });
+      else if (dy > 80 || (fast && dy > 20)) full && dy < 260 ? app.set({ panelFull: false }) : setPanel(false);
+      else if (dy < -50) app.set({ panelFull: true });
+      start = null;
+    };
+    const els = handles.map((r) => r.current).filter(Boolean);
+    for (const h of els) {
+      h.addEventListener("pointerdown", begin);
+      h.addEventListener("pointermove", move);
+      h.addEventListener("pointerup", end);
+      h.addEventListener("pointercancel", end);
+    }
+    return () => {
+      for (const h of els) {
+        h.removeEventListener("pointerdown", begin);
+        h.removeEventListener("pointermove", move);
+        h.removeEventListener("pointerup", end);
+        h.removeEventListener("pointercancel", end);
+      }
+    };
+  }, [phone, panelRef, handles]);
+}
+
+function LangSelect({ id, value, list, onChange }) {
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+      {list.map((c) => (
+        <option key={c} value={c}>
+          {displayLang(c)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function Panel({ panelRef }) {
+  const tab = useStore((s) => s.tab);
+  const full = useStore((s) => s.panelFull);
+  const { reading } = useSettings();
+  const handle = useRef(null);
+  const head = useRef(null);
+  const handles = useRef([handle, head]).current;
+  useSheetGestures(panelRef, handles);
+  const Tab = { explain: ExplainTab, translate: TranslateTab, listen: ListenTab, ask: AskTab, knowledge: KnowledgeTab, story: StoryTab };
+  return (
+    <aside className={`panel${full ? " full" : ""}`} id="panel" data-tab={tab} ref={panelRef} aria-label={t(`tab.${tab}`)}>
+      <div className="panel-inner">
+        <button className="sheet-handle" id="sheet-handle" ref={handle} aria-label="Resize panel">
+          <span />
+        </button>
+        <header className="panel-head" ref={head}>
+          <h2 id="panel-title">{t(`tab.${tab}`)}</h2>
+          <div className="panel-prefs">
+            <label className="chip-select" data-tip={t("tip.language")}>
+              <Icon name="globe" size={16} />
+              <LangSelect id="pref-lang" value={reading.targetLang} list={LANGUAGES.map(([c]) => c)} onChange={(v) => setPref("targetLang", v)} />
+            </label>
+            <label className="chip-select level-pref" data-tip={t("tip.level")}>
+              <select id="pref-level" value={reading.level} aria-label={t("tip.level")} onChange={(e) => setPref("level", e.target.value)}>
+                {Object.keys(LEVELS).map((l) => (
+                  <option key={l} value={l}>
+                    {t(`level.${l}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <IconBtn className="sm" id="panel-close" icon="x" size={18} tip={t("common.close")} onClick={() => setPanel(false)} />
+        </header>
+        <div className="panel-body">
+          {TABS.map(([id]) => {
+            const C = Tab[id];
+            return (
+              <section key={id} className={`tab${id === "ask" ? " chat-tab" : ""}`} data-tab={id} hidden={tab !== id}>
+                <C active={tab === id} />
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function Rail() {
+  const tab = useStore((s) => s.tab);
+  const open = useStore((s) => s.panelOpen);
+  const notes = useStore((s) => s.book?.notes.length || 0);
+  useStore((s) => s.rev);
+  return (
+    <nav className={`rail${open ? "" : " collapsed"}`} id="rail" style={{ "--ti": TABS.findIndex(([id]) => id === tab) }} aria-label={t("nav.reader")}>
+      {TABS.map(([id, ic]) => (
+        <button
+          key={id}
+          data-tab={id}
+          className={id === tab ? "active" : ""}
+          data-tip={t(`tab.${id}`)}
+          data-tip-pos="left"
+          aria-label={t(`tab.${id}`)}
+          aria-pressed={id === tab && open}
+          onClick={() => (tab === id && open ? setPanel(false) : showTab(id))}
+        >
+          <Icon name={ic} />
+          <span className="rail-label">{t(`tab.${id}`)}</span>
+          {id === "knowledge" && notes > 0 && <span className="badge">{notes > 99 ? "99+" : notes}</span>}
+        </button>
+      ))}
+      <span className="rail-indicator" aria-hidden="true" />
+    </nav>
+  );
+}
+
+export function ReaderView({ hidden }) {
+  const open = useStore((s) => s.panelOpen);
+  const stageRef = useRef(null);
+  const viewerRef = useRef(null);
+  const panelRef = useRef(null);
+
+  useEffect(() => {
+    if (!viewer) attachViewer(viewerRef.current);
+  }, []);
+
+  // Keyboard page turns (not while typing or inside dialogs/the storyboard).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (app.get().view !== "reader" || e.target.closest("input, textarea, select, [contenteditable], dialog, .storyboard")) return;
+      if (e.key === "ArrowRight" || e.key === "PageDown") goTo(viewer.currentPage + 1);
+      if (e.key === "ArrowLeft" || e.key === "PageUp") goTo(viewer.currentPage - 1);
+      if (e.key === "Escape") app.set({ toolbar: null });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <section className={`view reader-view${open ? "" : " panel-closed"}`} id="view-reader" hidden={hidden}>
+      <div className="stage" id="stage" ref={stageRef}>
+        <div id="viewer" className="viewer" ref={viewerRef} />
+        <Dock />
+        <SelectionToolbar stageRef={stageRef} panelRef={panelRef} />
+      </div>
+      <Panel panelRef={panelRef} />
+      <Rail />
+    </section>
+  );
+}

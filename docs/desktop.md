@@ -1,35 +1,68 @@
-# Desktop builds (planned)
+# ReadCraft desktop app
 
-ReadCraft is a static web app with no backend. A desktop build (Electron or Tauri)
-only has to load `dist/app/index.html` and, optionally, expose `window.readcraftHost`
-from its preload script. When that object is present, the app uses it instead of
-browser storage. Everything else, including AI calls, runs unchanged.
+The desktop app is the same static build as the website, wrapped in Electron for
+Windows, macOS and Linux. There is still no backend: AI calls go straight from the
+app to the providers you set up, with your own keys.
 
-```js
-// preload.js (sketch). Expose with contextBridge.exposeInMainWorld("readcraftHost", host)
-const host = {
-  platform: process.platform,          // "win32" | "darwin" | "linux"
-  storage: {
-    kind: "desktop",
-    // stores: "books" (JSON), "files" (Uint8Array), "meta" (JSON)
-    list:   (store)             => ipc.invoke("rc:list", store),
-    keys:   (store)             => ipc.invoke("rc:keys", store),
-    get:    (store, key)        => ipc.invoke("rc:get", store, key),
-    put:    (store, key, value) => ipc.invoke("rc:put", store, key, value),
-    delete: (store, key)        => ipc.invoke("rc:delete", store, key),
-    clear:  (store)             => ipc.invoke("rc:clear", store),
-    usage:  ()                  => ipc.invoke("rc:usage"), // { used, quota, persisted: true, location: "/path/to/ReadCraft" }
-  },
-};
-```
+What changes on desktop:
 
-The main process should store data in the same tree that GitHub and Drive sync use:
-`<userData>/readcraft/{library,knowledge,translations,stories}/…`, plus
-`library.json` for folders and placements.
+- **Your library is plain files** in `Documents/ReadCraft/`, not browser storage:
+  - `library/` — the PDFs
+  - `books/` — one JSON file per book (notes, highlights, translations, stories)
+  - `meta/` — folders, placements and generated interface languages
+  Back the folder up, or put it in a synced folder, like any other documents.
+- **Settings → Desktop app** shows where the files are and opens the folder.
+- Links to other sites open in your normal browser.
 
-Notes for the shell:
-- `vite.config.js` uses `base: "./"`, so `dist/` loads from `file://` or a custom
-  `app://` protocol. A custom protocol is recommended, because module workers
-  (the pdf.js worker) are restricted on `file://`.
-- Keys can stay in the renderer's localStorage, or move to the OS keychain behind
-  `readcraftHost.secrets` later.
+## Get it
+
+- **Download**: installers are on the repository's
+  [Releases](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest) page
+  (`.exe` for Windows, `.dmg` for macOS, `.AppImage` and `.deb` for Linux), once a
+  release has been published. **Settings → Desktop app** in the web app links there.
+- **Build it yourself**:
+
+  ```bash
+  npm install
+  npm run desktop          # build the site and open it in Electron
+  npm run desktop:build    # make installers for this OS in release/
+  ```
+
+  `npx electron-builder --win`, `--mac` or `--linux` picks the target. Windows
+  installers build best on Windows and macOS ones only on a Mac.
+
+## Build in GitHub Actions
+
+`.github/workflows/desktop.yml` builds all three on GitHub's Windows, macOS and Linux
+runners. It only runs by hand: **Actions → Build desktop app → Run workflow**. The
+installers are attached to the run. Tick **Create a draft release** to also put them
+on a draft release, then publish it from the Releases page.
+
+The builds are not code-signed, so Windows SmartScreen and macOS Gatekeeper warn on
+first open (on macOS: right-click the app → Open). To sign, add electron-builder's
+signing secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`, and for macOS notarisation
+`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) and remove
+`CSC_IDENTITY_AUTO_DISCOVERY: false` from the workflow.
+
+## How it works
+
+- `electron/main.mjs` serves `dist/` on a private `app://readcraft/` protocol (module
+  workers such as pdf.js's need a real origin, which `file://` lacks), opens the window
+  with context isolation and the sandbox on, and stores data under `Documents/ReadCraft`.
+  Set `READCRAFT_DATA` to use another folder.
+- `electron/preload.cjs` exposes `window.readcraftHost` and nothing else:
+
+  ```js
+  window.readcraftHost = {
+    platform,                      // "win32" | "darwin" | "linux"
+    storage: { kind: "desktop", list, keys, get, put, delete, clear, usage, persist },
+    openDataFolder(),              // show the data folder in Finder / Explorer
+    openExternal(url),             // https links only
+  };
+  ```
+
+  Stores are `"books"` (JSON), `"files"` (PDF bytes) and `"meta"` (JSON). The main
+  process only answers calls from the app's own `app://readcraft/` pages.
+- `src/platform.js` picks this host storage when `window.readcraftHost` exists and
+  browser IndexedDB otherwise. Nothing else in the app knows which it runs in.
+- API keys stay in the app's local storage, as on the web.

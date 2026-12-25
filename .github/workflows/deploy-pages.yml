@@ -28,20 +28,34 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
 
       - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # the website doesn't need the desktop runtime
       - run: npm run build
 
+      # Turns Pages on (source: GitHub Actions) if it isn't yet. Where the token may not
+      # do that, enable it once in Settings → Pages → Source: GitHub Actions.
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
+      - name: Explain a Pages setup failure
+        if: failure()
+        run: |
+          {
+            echo "### GitHub Pages is not set up for this repository"
+            echo "If the failing step is *configure-pages*, open **Settings → Pages**, set **Source** to **GitHub Actions**, then re-run this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     needs: build
