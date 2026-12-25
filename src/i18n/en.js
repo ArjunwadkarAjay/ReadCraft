@@ -11,6 +11,8 @@ export default {
   "tip.next": "Next page",
   "tip.zoomIn": "Zoom in",
   "tip.zoomOut": "Zoom out",
+  "tip.fit": "Fit to width",
+  "tip.fitOn": "Fitted to width",
   "tip.language": "Reading language",
   "tip.level": "Explanation level",
 
