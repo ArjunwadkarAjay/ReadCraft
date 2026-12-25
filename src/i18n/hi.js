@@ -5,6 +5,7 @@ export default {
   "tip.add": "किताब जोड़ें",
   "tip.theme": "लाइट / डार्क बदलें",
   "tip.settings": "सेटिंग्स",
+  "tip.home": "ReadCraft के बारे में",
   "tip.prev": "पिछला पेज",
   "tip.next": "अगला पेज",
   "tip.zoomIn": "ज़ूम इन",

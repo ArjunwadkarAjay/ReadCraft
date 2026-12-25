@@ -1,7 +1,7 @@
 # Desktop builds (planned)
 
 ReadCraft is a static web app with no backend. A desktop build (Electron or Tauri)
-only has to load `dist/index.html` and, optionally, expose `window.readcraftHost`
+only has to load `dist/app/index.html` and, optionally, expose `window.readcraftHost`
 from its preload script. When that object is present, the app uses it instead of
 browser storage. Everything else, including AI calls, runs unchanged.
 

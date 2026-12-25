@@ -6,6 +6,7 @@ export default {
   "tip.add": "Add a book",
   "tip.theme": "Toggle light / dark",
   "tip.settings": "Settings",
+  "tip.home": "About ReadCraft",
   "tip.prev": "Previous page",
   "tip.next": "Next page",
   "tip.zoomIn": "Zoom in",

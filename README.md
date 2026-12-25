@@ -75,4 +75,16 @@ npm run build      # static site in dist/
 npm run hello      # one Sarvam chat call from Node, using SARVAM_API_KEY in .env
 ```
 
-Code map: `src/providers/` (AI), `src/storage/` (IndexedDB, GitHub, Drive, backups), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (views, settings, theme, icons, dialogs), `src/i18n/` (UI strings).
+The site has two pages: `index.html` is the intro page and `app/index.html` is the reader app.
+
+## Deploy to GitHub Pages
+
+`.github/workflows/deploy-pages.yml` builds the site and publishes `dist/` to GitHub Pages. It has no schedule. It runs only when:
+
+- commits land on `main` (for example when you merge `dev` into `main`), or
+- you start it by hand from **Actions → Deploy to GitHub Pages → Run workflow** (only runs from `main`).
+
+One-time setup: in the repo go to **Settings → Pages** and set **Source** to **GitHub Actions**.
+The site is then served at `https://<owner>.github.io/ReadCraft/`, with the app at `/ReadCraft/app/`.
+
+Code map: `src/providers/` (AI), `src/storage/` (IndexedDB, GitHub, Drive, backups), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (views, settings, theme, icons, dialogs), `src/i18n/` (UI strings), `src/landing/` (intro page).
