@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { LANGUAGES, getSettings } from "../config.js";
 import { isConfigured } from "../providers/index.js";
 import { download, slugify, toJson, toMarkdown } from "../features/knowledge.js";
+import { connected } from "../storage/sync.js";
 import { t } from "../i18n/index.js";
 import { stripMd } from "../ui/dom.js";
 import { Visualizer } from "../ui/visualizer.js";
@@ -351,8 +352,9 @@ export function KnowledgeTab() {
       { icon: "download", label: t("kb.exportMd"), action: () => download(`${slugify(book.title)}.knowledge.md`, toMarkdown(book), "text/markdown") },
       { icon: "download", label: t("kb.exportJson"), action: () => download(`${slugify(book.title)}.knowledge.json`, toJson(book), "application/json") },
       { sep: true },
-      { icon: "github", label: t("kb.syncGithub"), disabled: !(st.github.repo && st.github.token), hint: st.github.repo ? "" : t("store.notSet"), action: () => quiet(busy(() => A.syncTo("github"))) },
-      { icon: "cloud", label: t("kb.syncDrive"), disabled: !st.gdrive.clientId, hint: st.gdrive.clientId ? "" : t("store.notSet"), action: () => quiet(busy(() => A.syncTo("gdrive"))) },
+      connected()
+        ? { icon: st.target === "github" ? "github" : "cloud", label: t("kb.syncNow", { target: st.target === "github" ? "GitHub" : "Google Drive" }), action: () => quiet(busy(() => A.syncTo())) }
+        : { icon: "cloud", label: t("kb.connectStorage"), action: () => A.openSettings("storage") },
     ]);
   return (
     <>

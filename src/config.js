@@ -59,13 +59,19 @@ function defaults() {
     },
     fallbackChatModel: env.VITE_OPENAI_MODEL || "openai/gpt-4o-mini",
     reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true },
-    appearance: { mode: "system", palette: "iris", primary: "#6d5efc", secondary: "#c026d3", corners: "rounded", uiLang: "en" },
+    appearance: { mode: "system", uiLang: "en" },
     storage: {
-      // IndexedDB in this browser is always used. GitHub / Drive are optional sync targets
-      // that mirror the readcraft/ folder tree.
-      github: { repo: "", branch: "main", token: "", folder: "readcraft", uploadPdfs: false },
-      gdrive: { apiKey: "", clientId: "", folderId: "", uploadPdfs: false },
+      // The library always lives on this device first (IndexedDB, or files on desktop).
+      // `target` adds a connected home for it: everything is saved there automatically,
+      // in the same readcraft/ folder tree, and changes made elsewhere are pulled back.
+      target: "local", // "local" | "gdrive" | "github"
+      uploadPdfs: true,
+      gdrive: { account: null, rootId: "", rootName: "readcraft", parentName: "" },
+      // token: only on the web (the desktop app keeps tokens in the OS keychain).
+      github: { account: null, repo: "", branch: "main", folder: "readcraft", method: "", token: "" },
     },
+    // Self-hosting overrides for the sign-in apps; empty means "use the build's value".
+    oauth: { googleClientId: "", googleApiKey: "", googleAppId: "", googleDesktopClientId: "", googleDesktopClientSecret: "", githubClientId: "", githubAppSlug: "", githubTokenExchangeUrl: "" },
   };
 }
 
@@ -81,19 +87,50 @@ const listeners = new Set();
 
 function load() {
   try {
-    return merge(defaults(), JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"));
+    return migrate(merge(defaults(), JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}")));
   } catch {
     return defaults();
   }
 }
 
+// Earlier versions stored a pasted repo + token and Drive keys; keep a working
+// GitHub token connection, drop the rest (Drive now uses sign-in).
+function migrate(s) {
+  // Colour themes and corner styles were removed: one neutral look.
+  for (const k of ["palette", "primary", "secondary", "corners", "themeV2"]) delete s.appearance[k];
+  const g = s.storage.github;
+  if (g.repo && g.token && !g.method) Object.assign(g, { method: "token" });
+  for (const k of ["apiKey", "clientId", "folderId"]) delete s.storage.gdrive[k];
+  delete g.uploadPdfs;
+  delete s.storage.gdrive.uploadPdfs;
+  return s;
+}
+
 export const getSettings = () => settings;
+
+// Sign-in app identifiers: public values (not secrets) set at build time with
+// VITE_* variables, unless overridden in Settings → Storage → Advanced.
+const BUILD_OAUTH = {
+  googleClientId: env.VITE_GOOGLE_CLIENT_ID || "",
+  googleApiKey: env.VITE_GOOGLE_API_KEY || "",
+  googleAppId: env.VITE_GOOGLE_APP_ID || "",
+  googleDesktopClientId: env.VITE_GOOGLE_DESKTOP_CLIENT_ID || "",
+  googleDesktopClientSecret: env.VITE_GOOGLE_DESKTOP_CLIENT_SECRET || "",
+  githubClientId: env.VITE_GITHUB_CLIENT_ID || "",
+  githubAppSlug: env.VITE_GITHUB_APP_SLUG || "",
+  githubTokenExchangeUrl: env.VITE_GITHUB_TOKEN_EXCHANGE_URL || "",
+};
+export function oauthConfig(s = settings) {
+  const out = { ...BUILD_OAUTH };
+  for (const [k, v] of Object.entries(s.oauth || {})) if (v) out[k] = v;
+  return out;
+}
 // Copy of settings without secrets (for backups).
 export function settingsWithoutSecrets(s = settings) {
   const c = structuredClone(s);
   c.connections.forEach((x) => (x.apiKey = ""));
   c.storage.github.token = "";
-  c.storage.gdrive.apiKey = "";
+  c.storage.github.refreshToken = "";
   return c;
 }
 

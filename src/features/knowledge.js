@@ -15,13 +15,14 @@ export function knowledgeAsText(book, { max = Infinity } = {}) {
     .slice(0, max);
 }
 
-export function toMarkdown(book) {
+// stamp: false leaves out the export date, so the file only changes with its content.
+export function toMarkdown(book, { stamp = true } = {}) {
   const byPage = {};
   for (const n of book.notes) (byPage[n.page] ??= []).push(n);
   const lines = [
     `# ${book.title} — Reading knowledge`,
     "",
-    `> Exported from ReadCraft on ${new Date().toISOString().slice(0, 10)}. Use this as context: these are a reader's notes, highlights,`,
+    `> ${stamp ? `Exported from ReadCraft on ${new Date().toISOString().slice(0, 10)}` : "Kept by ReadCraft"}. Use this as context: these are a reader's notes, highlights,`,
     `> AI explanations and summaries of the document, grouped by page. Quotes are verbatim from the source.`,
     "",
   ];
