@@ -37,7 +37,9 @@ export function Modal({ open, onClose, className = "modal", children, labelledBy
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} className={className} onClose={onClose} aria-labelledby={labelledBy} {...rest}>
+    // A dialog opened inside another (GitHub sign-in over Settings or setup)
+    // would otherwise close its parent too: React passes "close" up the tree.
+    <dialog ref={ref} className={className} onClose={(e) => e.target === e.currentTarget && onClose?.(e)} aria-labelledby={labelledBy} {...rest}>
       {open && children}
     </dialog>
   );

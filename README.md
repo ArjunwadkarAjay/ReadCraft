@@ -62,6 +62,7 @@ Non-secret defaults can be set at build time with `VITE_*` variables (see `.env.
 
 ## Look and feel
 
+- **First-run setup** walks you through the app language, an AI provider (Sarvam, or any OpenAI-compatible service such as OpenRouter, plus optional Hugging Face for story pictures) and where to keep the library (this device, Google Drive or GitHub). Every step can be skipped, and you can run it again from Settings → About.
 - **One neutral look**, black on white or white on black, **light by default**, with dark or follow-the-system mode in Settings → Appearance or from the top bar. There are no colour themes to pick.
 - **Interface language**: English and Hindi are built in. Any other Indian language can be generated once with your AI provider (**Settings → Appearance → Generate with AI**) and is then saved on the device. Urdu, Kashmiri and Sindhi switch the layout to right-to-left.
 - **Phones and tablets**: on phones and portrait tablets the page fills the screen and the tools open as a bottom sheet from a labelled tab bar (drag the sheet down to close, up to expand). Selecting text with a long-press brings up the action bar. Dialogs and menus open as bottom sheets, and the library has a section switcher in place of the sidebar.

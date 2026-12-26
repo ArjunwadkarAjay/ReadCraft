@@ -4,6 +4,7 @@ import * as pdfjsLib from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "pdfjs-dist/web/pdf_viewer.css";
 import { enableTextSelection } from "./textSelection.js";
+import { attachPinchZoom } from "./pinchZoom.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -12,9 +13,13 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 4;
 const MAX_FIT = 1.5;
-// Mobile browsers fail to draw very large canvases (the page comes out blank),
-// so cap the backing store and lower the pixel ratio for huge pages.
-const MAX_CANVAS_PIXELS = 16_777_216;
+// Phones run out of graphics memory with big page pictures (scanned books
+// especially), and a page picture the browser drops shows black. Like pdf.js's
+// own viewer: cap each page at ~5 million pixels on phones and keep only a
+// few pages drawn, releasing the rest until they scroll back into view.
+const PHONE = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const MAX_CANVAS_PIXELS = PHONE ? 5_242_880 : 16_777_216;
+const KEEP_RENDERED = PHONE ? 8 : 20;
 
 export class PdfViewer {
   constructor(container, { onPageChange, onScaleChange } = {}) {
@@ -56,6 +61,37 @@ export class PdfViewer {
       }, 120);
     });
     this.resizeObserver.observe(container);
+
+    // Android and iOS can throw page pictures away while the app is in the
+    // background (or under memory pressure). Redraw any that were lost.
+    this.onVisible = () => document.visibilityState === "visible" && this.redrawLost();
+    document.addEventListener("visibilitychange", this.onVisible);
+    attachPinchZoom(this, container.parentElement || container);
+  }
+
+  clampScale(scale) {
+    return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+  }
+
+  // The page under a screen point, and where on it (0..1). Used to keep that
+  // spot in place while zooming.
+  anchorAt(x, y) {
+    let best = null;
+    for (let n = 1; n < this.pages.length; n++) {
+      const r = this.pages[n].el.getBoundingClientRect();
+      const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      if (!best || d < best.d) best = { n, d, fx: (x - r.left) / (r.width || 1), fy: (y - r.top) / (r.height || 1) };
+      if (d === 0) break;
+    }
+    return best;
+  }
+
+  // Zoom to `scale`, keeping the anchored spot under (x, y). Snaps to "fit" when close.
+  zoomAt(scale, anchor, x, y) {
+    if (!this.pdf) return;
+    const fit = this.fitScale();
+    this.fitWidth = Boolean(fit) && Math.abs(scale - fit) / fit < 0.04;
+    this.applyScale(this.fitWidth ? fit : this.clampScale(scale), anchor && { ...anchor, x, y });
   }
 
   // Width available for a page inside the scroller.
@@ -106,7 +142,39 @@ export class PdfViewer {
     slot.el.style.height = `${size.height * this.scale}px`;
   }
 
+  // Free a drawn page (its picture and pdf.js's decoded images); it redraws
+  // when it comes near the screen again.
+  release(n) {
+    const s = this.pages[n];
+    if (!s) return;
+    for (const c of s.el.querySelectorAll("canvas")) c.width = c.height = 0;
+    s.el.replaceChildren();
+    s.el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
+    s.rendered = s.rendering = false;
+    s.page?.cleanup();
+    this.renderObserver.unobserve(s.el);
+    this.renderObserver.observe(s.el);
+  }
+
+  // Keep only the pages nearest the current one drawn.
+  trimRendered() {
+    const drawn = [];
+    for (let n = 1; n < this.pages.length; n++) if (this.pages[n].rendered) drawn.push(n);
+    if (drawn.length <= KEEP_RENDERED) return;
+    drawn.sort((a, b) => Math.abs(b - this.currentPage) - Math.abs(a - this.currentPage));
+    for (const n of drawn.slice(0, drawn.length - KEEP_RENDERED)) this.release(n);
+  }
+
+  redrawLost() {
+    for (let n = 1; n < this.pages.length; n++) {
+      const s = this.pages[n];
+      const ctx = s.rendered && s.el.querySelector("canvas")?.getContext("2d");
+      if (ctx?.isContextLost?.()) this.release(n);
+    }
+  }
+
   close() {
+    document.removeEventListener("visibilitychange", this.onVisible);
     this.renderGen = (this.renderGen || 0) + 1;
     this.renderObserver.disconnect();
     this.pageObserver.disconnect();
@@ -140,24 +208,50 @@ export class PdfViewer {
     el.style.setProperty("--scale-factor", this.scale);
     el.style.setProperty("--total-scale-factor", this.scale);
 
-    const canvas = document.createElement("canvas");
-    const dpr = window.devicePixelRatio || 1;
-    const ratio = Math.max(0.5, Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height))));
-    canvas.width = Math.floor(viewport.width * ratio);
-    canvas.height = Math.floor(viewport.height * ratio);
-    canvas.style.width = `${viewport.width}px`;
-    canvas.style.height = `${viewport.height}px`;
+    slot.page = page;
+    const makeCanvas = (budget) => {
+      const c = document.createElement("canvas");
+      const dpr = window.devicePixelRatio || 1;
+      const ratio = Math.max(0.5, Math.min(dpr, Math.sqrt(budget / (viewport.width * viewport.height))));
+      c.width = Math.floor(viewport.width * ratio);
+      c.height = Math.floor(viewport.height * ratio);
+      c.style.width = `${viewport.width}px`;
+      c.style.height = `${viewport.height}px`;
+      // A picture the browser drops (memory, app in background): draw it again.
+      c.addEventListener("contextlost", () => slot.rendered && this.pages[n] === slot && this.release(n));
+      return { c, ratio };
+    };
+    let { c: canvas, ratio } = makeCanvas(MAX_CANVAS_PIXELS);
 
     const textLayerEl = document.createElement("div");
     textLayerEl.className = "textLayer";
     const hlLayer = document.createElement("div");
     hlLayer.className = "highlight-layer";
 
-    el.replaceChildren(canvas, hlLayer, textLayerEl);
-    el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
+    // Draw off-screen first, then swap in: a page that is still drawing (or
+    // failed) shows white or its old picture, never an empty black canvas.
+    const stale = el.querySelector("canvas");
+    const draw = () => page.render({ canvas, viewport, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null }).promise;
 
     try {
-      await page.render({ canvas, viewport, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null }).promise;
+      try {
+        await draw();
+      } catch (e) {
+        if (gen !== this.renderGen || e?.name === "RenderingCancelledException") throw e;
+        // Most often out of memory: free other pages and try once at a lower resolution.
+        this.trimRendered();
+        page.cleanup();
+        canvas.width = canvas.height = 0;
+        ({ c: canvas, ratio } = makeCanvas(MAX_CANVAS_PIXELS / 4));
+        await draw();
+      }
+      if (gen !== this.renderGen || this.pages[n] !== slot) return void (canvas.width = canvas.height = 0);
+      if (stale) {
+        canvas.style.animation = "none";
+        stale.width = stale.height = 0;
+      }
+      el.replaceChildren(canvas, hlLayer, textLayerEl);
+      el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
       const textContent = await page.getTextContent();
       await new pdfjsLib.TextLayer({ textContentSource: textContent, container: textLayerEl, viewport }).render();
       enableTextSelection(textLayerEl);
@@ -170,6 +264,7 @@ export class PdfViewer {
     slot.rendered = true;
     slot.rendering = false;
     this.drawHighlights(n);
+    this.trimRendered();
   }
 
   // Manual zoom. Pass "fit" to go back to fitting the reader's width.
@@ -182,7 +277,7 @@ export class PdfViewer {
 
   // Resize every page in place and re-render the visible ones, keeping the
   // reader on the same spot of the same page.
-  applyScale(scale) {
+  applyScale(scale, anchor = null) {
     const c = this.container;
     const slot = this.pages[this.currentPage];
     const top = slot ? slot.el.offsetTop : 0;
@@ -195,20 +290,33 @@ export class PdfViewer {
       const s = this.pages[n];
       s.rendered = false;
       s.rendering = false;
+      // Keep the old picture, stretched, until the sharp one is drawn (no blank flash).
+      const old = s.el.querySelector("canvas");
       s.el.replaceChildren();
+      if (old) {
+        old.style.width = old.style.height = "100%";
+        old.style.animation = "none";
+        s.el.append(old);
+      }
       s.el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
       this.sizeSlot(n);
       // Re-observe so pages already on screen render again at the new size.
       this.renderObserver.unobserve(s.el);
       this.renderObserver.observe(s.el);
     }
-    if (slot) {
-      const prev = c.style.scrollBehavior;
-      c.style.scrollBehavior = "auto";
+    const prev = c.style.scrollBehavior;
+    c.style.scrollBehavior = "auto";
+    const target = anchor && this.pages[anchor.n];
+    if (target) {
+      // Put the pinched spot back under the fingers.
+      const r = target.el.getBoundingClientRect();
+      c.scrollTop += r.top + anchor.fy * r.height - anchor.y;
+      c.scrollLeft += r.left + anchor.fx * r.width - anchor.x;
+    } else if (slot) {
       c.scrollTop = slot.el.offsetTop + within * slot.el.offsetHeight;
       c.scrollLeft = xRatio * c.scrollWidth - c.clientWidth / 2;
-      c.style.scrollBehavior = prev;
     }
+    c.style.scrollBehavior = prev;
     this.onScaleChange?.(scale, this.fitWidth);
   }
 

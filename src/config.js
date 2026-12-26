@@ -103,6 +103,8 @@ function migrate(s) {
     if (s.appearance.mode === "system") s.appearance.mode = "light";
     s.appearance.lightDefault = true;
   }
+  // People who already set up a key or storage don't need the first-run setup.
+  if (s.onboarded === undefined && (s.connections.some((c) => c.apiKey) || s.storage.target !== "local")) s.onboarded = true;
   const g = s.storage.github;
   if (g.repo && g.token && !g.method) Object.assign(g, { method: "token" });
   for (const k of ["apiKey", "clientId", "folderId"]) delete s.storage.gdrive[k];

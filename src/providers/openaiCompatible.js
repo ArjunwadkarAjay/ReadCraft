@@ -2,7 +2,7 @@
 // OpenAI, OpenRouter, Groq, Together, Ollama (http://localhost:11434/v1), HF router, etc.
 import OpenAI from "openai";
 import { langName } from "../config.js";
-import { clipFromBlob, stripThinking, translationPrompt } from "./util.js";
+import { blobToDataUrl, clipFromBlob, stripThinking, translationPrompt } from "./util.js";
 
 export function createOpenAICompatibleProvider(conn) {
   const local = /localhost|127\.0\.0\.1/.test(conn.baseUrl || "");
@@ -37,7 +37,14 @@ export function createOpenAICompatibleProvider(conn) {
       const res = await client.images.generate({ model, prompt, size: "1024x1024" });
       const d = res.data?.[0];
       if (d?.b64_json) return `data:image/png;base64,${d.b64_json}`;
-      if (d?.url) return d.url;
+      if (d?.url) {
+        // Hosted links expire; keep a copy when the host allows it.
+        try {
+          const res = await fetch(d.url);
+          if (res.ok) return blobToDataUrl(await res.blob());
+        } catch {}
+        return d.url;
+      }
       throw new Error("Image provider returned no image");
     },
   };
