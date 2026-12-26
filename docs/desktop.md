@@ -16,10 +16,14 @@ What changes on desktop:
 
 ## Get it
 
-- **Download**: installers are on the repository's
-  [Releases](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest) page
-  (`.exe` for Windows, `.dmg` for macOS, `.AppImage` and `.deb` for Linux), once a
-  release has been published. **Settings → Desktop app** in the web app links there.
+- **Download** the newest build (the links always point at the latest release):
+  - Windows: [ReadCraft-win-x64.exe](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-win-x64.exe)
+  - macOS, Apple silicon: [ReadCraft-mac-arm64.dmg](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-mac-arm64.dmg)
+  - macOS, Intel: [ReadCraft-mac-x64.dmg](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-mac-x64.dmg)
+  - Linux: [ReadCraft-linux-x86_64.AppImage](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-linux-x86_64.AppImage) or, for Debian and Ubuntu, [ReadCraft-linux-amd64.deb](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-linux-amd64.deb)
+
+  The same links are on the site's Download section and in **Settings → Desktop app**.
+  Older builds are on the [Releases](https://github.com/ArjunwadkarAjay/ReadCraft/releases) page.
 - **Build it yourself**:
 
   ```bash
@@ -34,9 +38,18 @@ What changes on desktop:
 ## Build in GitHub Actions
 
 `.github/workflows/desktop.yml` builds all three on GitHub's Windows, macOS and Linux
-runners. It only runs by hand: **Actions → Build desktop app → Run workflow**. The
-installers are attached to the run. Tick **Create a draft release** to also put them
-on a draft release, then publish it from the Releases page.
+runners:
+
+- **Pull requests into `main`** build everything, so a change that breaks the desktop
+  build shows up on the pull request. The installers are attached to the run
+  (Actions → the run → Artifacts, kept 14 days).
+- **Every commit on `main`** (for example merging `dev`) builds everything and
+  publishes a release, `v<version>-build.<n>`, marked as the latest. The download
+  links above then serve the new files; nothing else needs updating.
+- **By hand**: Actions → Build desktop app → Run workflow (publishes only on `main`).
+
+The file names have no version in them on purpose, so `releases/latest/download/<file>`
+always works.
 
 The builds are not code-signed, so Windows SmartScreen and macOS Gatekeeper warn on
 first open (on macOS: right-click the app → Open). To sign, add electron-builder's

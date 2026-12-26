@@ -2,9 +2,11 @@
 
 **Try it:** [arjunwadkarajay.github.io/ReadCraft](https://arjunwadkarajay.github.io/ReadCraft/) · open the app directly at [/ReadCraft/app/](https://arjunwadkarajay.github.io/ReadCraft/app/)
 
+**Desktop app (newest build):** [Windows](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-win-x64.exe) · [macOS Apple silicon](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-mac-arm64.dmg) · [macOS Intel](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-mac-x64.dmg) · [Linux AppImage](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-linux-x86_64.AppImage) · [Debian/Ubuntu .deb](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-linux-amd64.deb)
+
 An AI-first reader for books and papers, built for the Sarvam AI hackathon reading track.
 It's a static web app (no server), so you can host `dist/` on GitHub Pages or any static host.
-It works on desktop, tablets and phones, and is designed so a desktop (Electron) build can be added later.
+It works on desktop, tablets and phones, in the browser or as a desktop app.
 
 ## What it does
 
@@ -95,8 +97,10 @@ The site has two pages: `index.html` is the intro page and `app/index.html` is t
 ## Desktop app
 
 The same app runs as a desktop app for Windows, macOS and Linux, keeping the library as
-files in `Documents/ReadCraft/`. Download installers from Releases, or build them with
-the manual **Build desktop app** workflow. See [docs/desktop.md](docs/desktop.md).
+files in `Documents/ReadCraft/`. Download links are at the top of this page, on the
+site's Download section and in Settings → Desktop app. The **Build desktop app**
+workflow builds all three on every pull request into `main` and publishes a new
+release on every commit to `main`. See [docs/desktop.md](docs/desktop.md).
 
 ## Browser agents (WebMCP)
 

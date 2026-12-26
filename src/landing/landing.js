@@ -17,3 +17,15 @@ document.querySelectorAll(".l-section, .l-final").forEach((s) => io.observe(s));
 
 // "Open the app" links open the app in its own tab (target="readcraft-app"),
 // so clicking again switches to that tab instead of opening another.
+
+// Download section: point out the file for this computer. (Browsers don't say
+// whether a Mac is Apple silicon or Intel; new Macs are Apple silicon.)
+{
+  const ua = navigator.userAgent;
+  const os = /Windows/.test(ua) ? "win" : /Macintosh/.test(ua) && navigator.maxTouchPoints < 2 ? "mac-arm" : /Ubuntu|Debian/i.test(ua) ? "deb" : /Linux/.test(ua) && !/Android/.test(ua) ? "linux" : null;
+  const mine = os && document.querySelector(`.l-dl-item[data-os="${os}"]`);
+  if (mine) {
+    mine.classList.add("mine");
+    mine.insertAdjacentHTML("beforeend", '<em class="l-dl-tag">This computer</em>');
+  }
+}

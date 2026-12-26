@@ -54,10 +54,15 @@
       "!**/node_modules/**"
     ],
     "asar": true,
-    "artifactName": "ReadCraft-${version}-${os}-${arch}.${ext}",
+    "artifactName": "ReadCraft-${os}-${arch}.${ext}",
     "win": {
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
@@ -66,22 +71,38 @@
     },
     "mac": {
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ],
       "category": "public.app-category.education"
     },
     "linux": {
       "target": [
-        "AppImage",
-        "deb"
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "category": "Education",
       "maintainer": "ReadCraft",
-      "desktopName": "readcraft.desktop",
       "syncDesktopName": true
     },
     "npmRebuild": false
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "desktopName": "readcraft.desktop"
 }

@@ -1,20 +1,33 @@
 # Builds the ReadCraft desktop app (Electron) for Windows, macOS and Linux.
 #
-# Manual only: Actions → "Build desktop app" → Run workflow. No schedule, and it
-# never runs on push. Installers are attached to the run as artifacts; tick
-# "Create a draft release" to also put them on a draft GitHub release.
+# - Pull requests into main: builds all three, so a change that breaks the
+#   desktop build is caught before it's merged. The installers are attached
+#   to the run (Actions → the run → Artifacts) for trying out.
+# - Commits on main (for example when dev is merged): builds all three and
+#   publishes them as the latest GitHub release. The download links on the
+#   site and in Settings → Desktop app point at that release, and always
+#   get the newest build:
+#     https://github.com/<owner>/<repo>/releases/latest/download/ReadCraft-win-x64.exe
+# - By hand: Actions → "Build desktop app" → Run workflow (publishes only
+#   when run on main).
+# There is no schedule.
 name: Build desktop app
 
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      release:
-        description: Create a draft release with the installers
-        type: boolean
-        default: false
 
 permissions:
   contents: read
+
+# On a pull request a newer commit replaces the running build; on main every
+# commit is built and published in turn.
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -24,7 +37,7 @@ jobs:
         include:
           - os: windows-latest
             target: --win
-          - os: macos-latest
+          - os: macos-latest # makes both the Apple silicon and the Intel build
             target: --mac
           - os: ubuntu-latest
             target: --linux
@@ -51,7 +64,7 @@ jobs:
           VITE_GITHUB_APP_SLUG: ${{ vars.VITE_GITHUB_APP_SLUG }}
           VITE_GITHUB_TOKEN_EXCHANGE_URL: ${{ vars.VITE_GITHUB_TOKEN_EXCHANGE_URL }}
 
-      # Unsigned builds: macOS and Windows will warn on first open until signing
+      # Unsigned builds: macOS and Windows warn on first open until signing
       # certificates are added as secrets (see docs/desktop.md).
       - run: npx electron-builder ${{ matrix.target }} --publish never
         env:
@@ -66,21 +79,49 @@ jobs:
             release/*.AppImage
             release/*.deb
           if-no-files-found: error
+          retention-days: 14
 
   release:
-    if: inputs.release
+    # Only main publishes; pull requests just build.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: desktop-release
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           path: installers
           merge-multiple: true
-      - name: Create draft release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="v$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
-          gh release create "$version" installers/* --repo "$GITHUB_REPOSITORY" --draft --title "ReadCraft $version" --notes "Desktop installers built from ${GITHUB_SHA::7}."
+          set -euo pipefail
+          ls -la installers
+          version="$(node -p 'require("./package.json").version')"
+          tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+          {
+            echo "Desktop app built from ${GITHUB_SHA::7}."
+            echo
+            echo "| System | Download |"
+            echo "| --- | --- |"
+            echo "| Windows | ReadCraft-win-x64.exe |"
+            echo "| macOS, Apple silicon (M1 and later) | ReadCraft-mac-arm64.dmg |"
+            echo "| macOS, Intel | ReadCraft-mac-x64.dmg |"
+            echo "| Linux | ReadCraft-linux-x86_64.AppImage, or ReadCraft-linux-amd64.deb for Debian and Ubuntu |"
+            echo
+            echo "These builds aren't code-signed yet. On Windows choose *More info → Run anyway*;"
+            echo "on macOS right-click the app and choose *Open* the first time."
+          } > notes.md
+          gh release create "$tag" installers/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "ReadCraft ${version} (build ${GITHUB_RUN_NUMBER})" \
+            --notes-file notes.md \
+            --latest
+          echo "Published [${tag}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${tag})" >> "$GITHUB_STEP_SUMMARY"

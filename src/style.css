@@ -1425,3 +1425,7 @@ dialog.modal.jobs-dialog[open] { display: flex; }
 .cover.page img { width: min(66%, 220px); height: auto; border-radius: 3px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.12); transition: transform var(--slow) var(--spring); }
 .card:hover .cover.page img { transform: translateY(-4px); }
 :root[data-mode="dark"] .cover.page img { box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); }
+.desktop-tile .desktop-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.desktop-tile .desktop-files .btn { text-decoration: none; }
+.desktop-tile .desktop-files svg { color: inherit; }
+.desktop-tile:hover { transform: none; }

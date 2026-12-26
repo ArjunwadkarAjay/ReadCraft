@@ -433,10 +433,12 @@ function Storage() {
 }
 
 const RELEASES = "https://github.com/ArjunwadkarAjay/ReadCraft/releases";
+const DL = `${RELEASES}/latest/download/`;
+// [platform, name, [[label, file], …]]: files of the latest release (fixed names)
 const OS = [
-  ["win32", "Windows", ".exe"],
-  ["darwin", "macOS", ".dmg"],
-  ["linux", "Linux", ".AppImage · .deb"],
+  ["win32", "Windows", [[".exe", "ReadCraft-win-x64.exe"]]],
+  ["darwin", "macOS", [["Apple silicon", "ReadCraft-mac-arm64.dmg"], ["Intel", "ReadCraft-mac-x64.dmg"]]],
+  ["linux", "Linux", [["AppImage", "ReadCraft-linux-x86_64.AppImage"], [".deb", "ReadCraft-linux-amd64.deb"]]],
 ];
 
 function Desktop() {
@@ -471,13 +473,20 @@ function Desktop() {
     <>
       <p className="field-hint">{t("desktop.intro")}</p>
       <div className="desktop-grid">
-        {OS.map(([id, name, ext]) => (
-          <a key={id} className={`desktop-tile${mine === id ? " mine" : ""}`} href={`${RELEASES}/latest`} target="_blank" rel="noopener noreferrer">
+        {OS.map(([id, name, files]) => (
+          <div key={id} className={`desktop-tile${mine === id ? " mine" : ""}`} data-os={id}>
             <Icon name="laptop" size={22} />
             <strong>{name}</strong>
-            <small>{ext}</small>
+            <span className="desktop-files">
+              {files.map(([label, file]) => (
+                <a key={file} className="btn sm" href={DL + file} download>
+                  <Icon name="download" size={14} />
+                  {label}
+                </a>
+              ))}
+            </span>
             {mine === id && <span className="chip accent">{t("desktop.thisDevice")}</span>}
-          </a>
+          </div>
         ))}
       </div>
       <ul className="checklist">
