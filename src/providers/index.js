@@ -41,6 +41,18 @@ export function isConfigured(capability) {
   }
 }
 
+// Chosen and able to run: a provider that needs a key has one. (isConfigured
+// only says a provider is chosen; a Sarvam picked without a key counts there.)
+const NEEDS_KEY = new Set(["sarvam", "huggingface"]);
+export function isReady(capability) {
+  const s = getSettings();
+  const conn = s.connections.find((c) => c.id === s.routing[capability]?.connection);
+  if (!conn) return false;
+  if (conn.type === "openai-compatible" && !conn.apiKey && !/localhost|127\.0\.0\.1/.test(conn.baseUrl || "")) return false;
+  if (NEEDS_KEY.has(conn.type) && !conn.apiKey) return false;
+  return isConfigured(capability);
+}
+
 export const ai = {
   async chat(messages, { json = false, maxTokens } = {}) {
     const { provider, route } = resolve("chat");

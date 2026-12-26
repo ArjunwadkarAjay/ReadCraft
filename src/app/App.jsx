@@ -5,7 +5,7 @@ import { storageKind } from "../storage/local.js";
 import { t } from "../i18n/index.js";
 import { app, useStore } from "./store.js";
 import { useLocale, useSettings } from "./hooks.js";
-import { addFiles, goHome, openAdd, openSettings, showView, toggleTheme } from "./actions.js";
+import { connectAi, addFiles, goHome, openAdd, openSettings, showView, toggleTheme } from "./actions.js";
 import { LibraryView } from "./Library.jsx";
 import { ReaderView } from "./Reader.jsx";
 import { AddDialog, AskDialog, Menu, Toasts } from "./Overlays.jsx";
@@ -17,6 +17,8 @@ import { TalkDialog } from "./Talk.jsx";
 import { JobsButton, JobsDialog } from "./Jobs.jsx";
 import { BookDataDialog } from "./BookData.jsx";
 import { VaultDialog } from "./Vault.jsx";
+import { ConnectAiDialog } from "./ConnectAi.jsx";
+import { isReady } from "../providers/index.js";
 import { Icon, IconBtn } from "./ui.jsx";
 
 function ViewSwitch() {
@@ -62,6 +64,18 @@ function StoragePill() {
     <button className={`storage-pill${on ? " synced" : ""}${state ? ` ${state}` : ""}`} id="storage-pill" data-tip={tip} data-tip-pos="bottom" data-tip-align="end" aria-label={`${where}. ${tip}`} onClick={() => openSettings("storage")}>
       <span className="dot" />
       <span id="storage-label">{where}</span>
+    </button>
+  );
+}
+
+// Until an AI provider can run, a button that opens "Connect AI".
+function AiPill() {
+  useSettings();
+  if (isReady("chat")) return null;
+  return (
+    <button type="button" className="storage-pill ai-pill" id="ai-pill" data-tip={t("cai.pillTip")} data-tip-pos="bottom" data-tip-align="end" aria-label={t("cai.pillTip")} onClick={connectAi}>
+      <Icon name="sparkles" size={14} />
+      <span>{t("cai.pill")}</span>
     </button>
   );
 }
@@ -121,6 +135,7 @@ export function App() {
           </a>
           <ViewSwitch />
           <span className="spacer" />
+          <AiPill />
           <StoragePill />
           <JobsButton />
           <IconBtn id="btn-add" icon="upload" tip={t("tip.add")} tipPos="bottom" onClick={() => openAdd(view === "library" ? app.get().libFolder : "library")} />
@@ -147,6 +162,7 @@ export function App() {
       <JobsDialog />
       <BookDataDialog />
       <VaultDialog />
+      <ConnectAiDialog />
       <AskDialog />
       <Menu />
       <Toasts />

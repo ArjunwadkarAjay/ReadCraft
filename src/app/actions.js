@@ -1,7 +1,7 @@
 // App logic. Components call these; WebMCP tools call the same functions, so an
 // agent drives exactly what a person can do in the UI.
 import { getSettings, saveSettings, settingsWithoutSecrets } from "../config.js";
-import { ai, isConfigured, playback } from "../providers/index.js";
+import { ai, isConfigured, isReady, playback } from "../providers/index.js";
 import { PdfViewer } from "../reader/pdfViewer.js";
 import { detectFormat, isBookFile, bookName, BOOK_RE } from "../formats/index.js";
 import { local, newBook, hashBytes } from "../storage/local.js";
@@ -349,8 +349,21 @@ export function toggleTheme() {
 
 export const openSettings = (section) => app.set({ settingsOpen: true, ...(section ? { settingsSection: section } : {}) });
 
+// ---------- AI not connected ----------
+// An AI action used before any AI is connected opens the "Connect AI" dialog
+// (ConnectAi.jsx) and runs once a provider is ready.
+// Returns true when the action can go ahead now.
+export function needAi(capabilities, retry) {
+  const missing = [].concat(capabilities).filter((c) => !isReady(c));
+  if (!missing.length) return true;
+  app.set({ connectAi: { capability: missing[0], retry } });
+  return false;
+}
+export const connectAi = () => app.set({ connectAi: { capability: "chat" } });
+
 // ---------- Explain ----------
 export async function runExplain(quote, page = viewer.currentPage, rects = []) {
+  if (!needAi("chat", () => runExplain(quote, page, rects))) return;
   quote = quote || "";
   app.set({ explain: { quote, loading: true, page, rects, n: Date.now() } });
   try {
@@ -375,6 +388,7 @@ export async function runTranslate(text, page = viewer.currentPage, rects = []) 
       return cached.text;
     }
   }
+  if (!needAi("translate", () => runTranslate(text, page, rects))) return;
   app.set({ translation: { quote, loading: true, page, lang: target, rects, n: Date.now() } });
   try {
     const input = text || (await viewer.getPageText(page));
@@ -406,6 +420,9 @@ export function stopListening() {
 }
 
 export async function runListen(text, { continuePages = prefs().autoContinue, lang = prefs().targetLang, page = viewer.currentPage } = {}) {
+  const source0 = prefs().sourceLang === "auto" ? "en-IN" : prefs().sourceLang;
+  const translates = text == null && lang !== source0 && !S().book?.translations.some((x) => x.page === page && x.lang === lang);
+  if (!needAi(translates ? ["tts", "translate"] : "tts", () => runListen(text, { continuePages, lang, page }))) return;
   stopListening();
   showTab("listen");
   app.set({ listening: true, listenError: "", listenParts: [], listenIndex: -1 });
@@ -509,6 +526,7 @@ export const openTalk = () => app.set({ talkOpen: true, toolbar: null });
 export async function askQuestion(question) {
   const q = question.trim();
   if (!q || !S().book) return;
+  if (!needAi("chat", () => askQuestion(question))) return;
   const history = S().chat.filter((m) => !m.pending && !m.error).slice(-6).map(({ role, content }) => ({ role, content }));
   app.set((s) => ({ chat: [...s.chat, { role: "user", content: q }, { role: "assistant", pending: true }] }));
   const replace = (msg) => app.set((s) => ({ chat: [...s.chat.slice(0, -1), msg] }));
@@ -554,6 +572,7 @@ export function setAnnotationsOn(on) {
 // ---------- Rewrite ----------
 // Rewrites a selected passage and shows the result over it on the page.
 export async function runRewrite({ text, page, rects }, style, instruction = "") {
+  if (!needAi("chat", () => runRewrite({ text, page, rects }, style, instruction))) return;
   const pending = { id: `pending-${Date.now()}`, page, rects, kind: "rewrite", overlay: true, pending: true, quote: text };
   if (!S().annotsOn) setAnnotationsOn(true);
   app.set((s) => ({ pendingNotes: [...s.pendingNotes, pending] }));
@@ -609,6 +628,7 @@ export async function summarize(from, to) {
 
 // ---------- Story ----------
 export async function runStory(text, from, to) {
+  if (!needAi("chat", () => runStory(text, from, to))) return;
   app.set({ storyStatus: "writing", story: null });
   try {
     const source = text || (await viewer.getRangeText(from, to));

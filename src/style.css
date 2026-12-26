@@ -695,6 +695,8 @@ body.file-drag .drop-overlay > div { transform: none; }
   :root { --panel-w: 340px; }
   .library-view { grid-template-columns: 210px 1fr; }
   .storage-pill { display: none; }
+  .storage-pill.ai-pill { display: inline-flex; padding: 6px 9px; }
+  .ai-pill span { display: none; }
 }
 
 /* ==========================================================================
@@ -1432,3 +1434,16 @@ dialog.modal.jobs-dialog[open] { display: flex; }
 .desktop-tile .desktop-files .btn { text-decoration: none; }
 .desktop-tile .desktop-files svg { color: inherit; }
 .desktop-tile:hover { transform: none; }
+
+/* "Connect AI" */
+.ai-pill { border-color: color-mix(in oklab, var(--warn) 45%, var(--line-2)); color: var(--ink); }
+.ai-pill svg { color: var(--warn); }
+.connect-ai { width: min(560px, calc(100vw - 24px)); }
+.connect-ai .modal-body { padding: 4px 24px 8px; }
+.connect-ai .ob-pane { gap: 12px; }
+.connect-ai .modal-foot { flex-wrap: wrap; row-gap: 8px; }
+@media (max-width: 560px) {
+  .connect-ai .modal-foot { flex-direction: column-reverse; align-items: stretch; }
+  .connect-ai .modal-foot .spacer { display: none; }
+  .connect-ai #connect-ai-go { width: 100%; justify-content: center; }
+}

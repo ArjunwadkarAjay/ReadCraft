@@ -2,12 +2,13 @@
 // progress, and a view of what a job made (copy or download as Markdown).
 import { useEffect, useState } from "react";
 import { getSettings } from "../config.js";
-import { isConfigured } from "../providers/index.js";
+import { isConfigured, isReady } from "../providers/index.js";
+import { useSettings } from "./hooks.js";
 import { LEVELS, REWRITE_STYLES } from "../features/prompts.js";
 import { download, slugify } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
 import { app, busy, toast, useStore } from "./store.js";
-import { STORY_STYLES, displayLang, goTo, openBookById, openSettings, showTab, viewer } from "./actions.js";
+import { STORY_STYLES, displayLang, goTo, openBookById, showTab, viewer } from "./actions.js";
 import { JOB_KINDS, KIND_ICON, cancelJob, createJob, estimate, jobResults, label, pauseJob, removeJob, resultsMarkdown, resumeJob } from "./jobs.js";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Empty, Field, Icon, IconBtn, LangOptions, Markdown, Switch } from "./ui.jsx";
@@ -59,6 +60,7 @@ function Head({ title, sub, back, close }) {
 }
 
 function NewJob({ draft = {}, close }) {
+  useSettings(); // "Connect AI" can finish while this is open
   const book = useStore((s) => s.book);
   const reading = getSettings().reading;
   const numPages = book?.pages || viewer?.numPages || 1;
@@ -88,7 +90,8 @@ function NewJob({ draft = {}, close }) {
   const to = scope === "page" ? here : scope === "all" ? numPages : Math.max(from, Math.min(numPages, Number(range.to) || from));
   const job = { bookId: book.id, bookTitle: book.title, kind, from, to, opts: { ...o, instruction: o.style === "custom" ? o.instruction.trim() : "" } };
   const n = estimate(job);
-  const ready = isConfigured(kind === "translate" ? "translate" : "chat") && !(o.style === "custom" && kind === "rewrite" && !o.instruction.trim());
+  const aiOk = isReady(kind === "translate" ? "translate" : "chat");
+  const ready = aiOk && !(o.style === "custom" && kind === "rewrite" && !o.instruction.trim());
   const start = () => {
     createJob(job);
     toast(t("job.started", { what: label(job) }), "success");
@@ -207,10 +210,10 @@ function NewJob({ draft = {}, close }) {
       </div>
       <footer className="job-foot">
         <small className="field-hint" id="job-estimate">
-          {ready ? t("job.estimate", { n }) : isConfigured("chat") ? t("rw.customHint") : t("talk.needsAi")}
+          {ready ? t("job.estimate", { n }) : aiOk ? t("rw.customHint") : t("talk.needsAi")}
         </small>
-        {!isConfigured("chat") ? (
-          <Btn className="primary" icon="key" label={t("err.openSettings")} onClick={() => (close(), openSettings("providers"))} />
+        {!aiOk ? (
+          <Btn className="primary" id="job-connect" icon="sparkles" label={t("cai.pill")} onClick={() => app.set({ connectAi: { capability: kind === "translate" ? "translate" : "chat" } })} />
         ) : (
           <Btn className="primary" id="job-start" icon="play" label={t("job.start")} disabled={!ready} onClick={start} />
         )}
