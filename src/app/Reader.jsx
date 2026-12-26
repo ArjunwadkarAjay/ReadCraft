@@ -44,8 +44,8 @@ function Dock() {
         aria-haspopup="menu"
         onClick={(e) =>
           openMenu(e.currentTarget, [
-            { label: t("zoom.fitWidth"), icon: "arrowRight", active: fit === "width", action: () => setZoom("fit") },
-            { label: t("zoom.fitPage"), icon: "file", active: fit === "page", action: () => setZoom("page") },
+            { label: t("zoom.fitWidth"), icon: "fitWidth", active: fit === "width", action: () => setZoom("fit") },
+            { label: t("zoom.fitPage"), icon: "fitPage", active: fit === "page", action: () => setZoom("page") },
             { sep: true },
             ...[0.5, 0.75, 1, 1.25, 1.5, 2].map((z) => ({ label: `${z * 100}%`, active: !fit && Math.abs(zoom - z) < 0.005, action: () => setZoom(z) })),
           ])
@@ -54,6 +54,15 @@ function Dock() {
         {Math.round(zoom * 100)}%
       </button>
       <IconBtn className="sm" id="zoom-in" icon="plus" size={18} tip={t("tip.zoomIn")} onClick={() => setZoom(zoom * 1.2)} />
+      {/* One button for both fits: shows the fit it switches to. */}
+      <IconBtn
+        className={`sm fit-toggle${fit ? " on" : ""}`}
+        id="fit-toggle"
+        icon={fit === "page" ? "fitWidth" : "fitPage"}
+        size={18}
+        tip={t(fit === "page" ? "zoom.toWidth" : "zoom.toPage")}
+        onClick={() => setZoom(fit === "page" ? "fit" : "page")}
+      />
       <span className="dock-sep" />
       <IconBtn className={`sm annots-toggle${annotsOn ? " on" : ""}`} id="annots-toggle" icon="eye" size={18} tip={t(annotsOn ? "annot.hide" : "annot.show")} aria-pressed={annotsOn} onClick={() => setAnnotationsOn(!annotsOn)} />
     </div>

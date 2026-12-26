@@ -1300,3 +1300,10 @@ dialog.modal.jobs-dialog[open] { display: flex; }
   .panel-head { flex-wrap: nowrap; padding-right: 8px; }
   .panel-prefs { gap: 4px; }
 }
+
+/* Ask: the messages scroll on their own; the input box sits below them, never over them. */
+.panel-body:has(> .chat-tab) { overflow: hidden; display: flex; flex-direction: column; }
+.chat-tab { flex: 1; min-height: 0; height: auto; }
+.chat-tab > :not(.chat-log) { flex: none; }
+.chat-log { min-height: 120px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 2px 6px 6px; scrollbar-gutter: stable; }
+.chat-tab .composer { position: static; margin: 0; }
