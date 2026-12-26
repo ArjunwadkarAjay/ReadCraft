@@ -29,6 +29,17 @@ export function base64ToBlob(b64, mime) {
   return new Blob([bytes], { type: mime });
 }
 
+// Pictures are kept inside the book (and synced), so store them as data URLs,
+// never as blob: or expiring web links.
+export function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
 // Optional hook so the UI can visualise audio (set by the app, ignored by providers).
 export const playback = { onAudio: null };
 

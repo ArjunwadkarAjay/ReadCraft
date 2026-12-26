@@ -1,3 +1,5 @@
+import { blobToDataUrl } from "./util.js";
+
 // Hugging Face Inference text-to-image (e.g. black-forest-labs/FLUX.1-schnell).
 export function createHuggingFaceProvider(conn) {
   if (!conn.apiKey) throw new Error(`Add a Hugging Face token for “${conn.name}” in Settings → Connections.`);
@@ -11,7 +13,7 @@ export function createHuggingFaceProvider(conn) {
         body: JSON.stringify({ inputs: prompt }),
       });
       if (!res.ok) throw new Error(`Hugging Face: ${res.status} ${await res.text()}`);
-      return URL.createObjectURL(await res.blob());
+      return blobToDataUrl(await res.blob());
     },
   };
 }
