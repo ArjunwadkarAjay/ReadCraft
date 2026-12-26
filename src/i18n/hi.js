@@ -811,4 +811,7 @@ export default {
   "docai.partly": "{n} पन्ने पढ़े गए; {failed} नहीं पढ़े जा सके। ज़ूम मेन्यू से फिर कोशिश करें।",
   "docai.readPage": "यह पन्ना Document AI से पढ़ें",
   "docai.readAll": "बिना टेक्स्ट वाले पन्ने पढ़ें ({n})",
+  "desktop.first.win32": "अगर Windows SmartScreen दिखे, तो More info → Run anyway चुनें।",
+  "desktop.first.darwin": "पहली बार: ऐप खोलें, Done चुनें, फिर System Settings → Privacy & Security → Open Anyway।",
+  "desktop.first.linux": "AppImage: इसे executable बनाकर चलाएँ (libfuse2 चाहिए)। .deb किसी भी पैकेज की तरह इंस्टॉल होता है।",
 };

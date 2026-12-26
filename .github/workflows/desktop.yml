@@ -63,11 +63,41 @@ jobs:
           VITE_GITHUB_CLIENT_ID: ${{ vars.VITE_GITHUB_CLIENT_ID }}
           VITE_GITHUB_APP_SLUG: ${{ vars.VITE_GITHUB_APP_SLUG }}
 
-      # Unsigned builds: macOS and Windows warn on first open until signing
-      # certificates are added as secrets (see docs/desktop.md).
+      # macOS: ad-hoc signed, or with a Developer ID and notarised when those
+      # secrets exist (see scripts/mac-signing.mjs and docs/desktop.md). An
+      # unsigned app is "damaged" to Apple silicon Macs.
+      - if: runner.os == 'macOS'
+        run: node scripts/mac-signing.mjs
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      # Windows stays unsigned (SmartScreen asks once) until a certificate is
+      # added as the WIN_CSC_LINK / WIN_CSC_KEY_PASSWORD secrets.
       - run: npx electron-builder ${{ matrix.target }} --publish never
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
+          # The Mac certificate is only for the Mac build; Windows has its own.
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.CSC_KEY_PASSWORD || '' }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Pull requests are signed too (ad-hoc needs no secrets), so the
+          # build tried before merging is the one that ships.
+          CSC_FOR_PULL_REQUEST: true
+
+      # Fail here rather than ship a Mac app that macOS calls "damaged".
+      - if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          for app in release/mac*/ReadCraft.app; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign -dv "$app" 2>&1 | grep -E "Signature|Identifier|Format"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
@@ -114,8 +144,13 @@ jobs:
             echo "| macOS, Intel | ReadCraft-mac-x64.dmg |"
             echo "| Linux | ReadCraft-linux-x86_64.AppImage, or ReadCraft-linux-amd64.deb for Debian and Ubuntu |"
             echo
-            echo "These builds aren't code-signed yet. On Windows choose *More info → Run anyway*;"
-            echo "on macOS right-click the app and choose *Open* the first time."
+            echo "**First open on macOS:** open the app once, choose *Done*, then go to"
+            echo "*System Settings → Privacy & Security* and choose *Open Anyway* next to ReadCraft."
+            echo "(The app isn't notarised by Apple yet.)"
+            echo
+            echo "**Windows:** if SmartScreen appears, choose *More info → Run anyway*."
+            echo
+            echo "**Linux:** make the AppImage executable (\`chmod +x\`) and run it; on Ubuntu 22.04+ install \`libfuse2\` first (\`libfuse2t64\` on 24.04)."
           } > notes.md
           gh release create "$tag" installers/* \
             --repo "$GITHUB_REPOSITORY" \

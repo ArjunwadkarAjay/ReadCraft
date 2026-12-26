@@ -449,6 +449,7 @@ function Desktop() {
                 </a>
               ))}
             </span>
+            <small className="desktop-note">{t(`desktop.first.${id}`)}</small>
             {mine === id && <span className="chip accent">{t("desktop.thisDevice")}</span>}
           </div>
         ))}

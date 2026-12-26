@@ -1531,3 +1531,4 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent-text)
 @media (max-width: 760px) {
   .scan-notice { top: 8px; font-size: 0.8rem; gap: 8px; padding: 6px 6px 6px 10px; }
 }
+.desktop-tile .desktop-note { display: block; margin-top: 8px; color: var(--muted); font-size: 0.76rem; line-height: 1.4; }

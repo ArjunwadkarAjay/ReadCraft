@@ -4,7 +4,7 @@
 // No server: AI calls still go straight from the app to the user's providers.
 import { app, BrowserWindow, Menu, ipcMain, net, protocol, safeStorage, shell } from "electron";
 import { createHash, randomBytes } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { promises as fs, readFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -265,6 +265,18 @@ function createWindow() {
   });
   win.loadURL(`${ORIGIN}/app/index.html`);
   return win;
+}
+
+// The AppImage can't carry a set-uid sandbox helper, and Ubuntu 24.04 and later
+// block the user namespaces Chromium's other sandbox needs, so it would crash at
+// start. Only there, run without Chromium's process sandbox (the .deb installs an
+// AppArmor profile instead and keeps it). Pages still run isolated from Node.
+if (process.platform === "linux" && process.env.APPIMAGE) {
+  let restricted = false;
+  try {
+    restricted = readFileSync("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", "utf8").trim() === "1";
+  } catch {}
+  if (restricted) app.commandLine.appendSwitch("no-sandbox");
 }
 
 app.whenReady().then(() => {

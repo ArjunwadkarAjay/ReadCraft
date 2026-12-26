@@ -829,4 +829,7 @@ export default {
   "docai.partly": "Read {n} page(s); {failed} couldn't be read. Try them again from the zoom menu.",
   "docai.readPage": "Read this page with Document AI",
   "docai.readAll": "Read pages without text ({n})",
+  "desktop.first.win32": "If Windows SmartScreen appears, choose More info → Run anyway.",
+  "desktop.first.darwin": "First open: open the app, choose Done, then System Settings → Privacy & Security → Open Anyway.",
+  "desktop.first.linux": "AppImage: make it executable and run it (needs libfuse2). The .deb installs like any package.",
 };
