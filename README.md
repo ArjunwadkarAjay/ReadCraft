@@ -1,5 +1,7 @@
 # ReadCraft
 
+**Try it:** [arjunwadkarajay.github.io/ReadCraft](https://arjunwadkarajay.github.io/ReadCraft/) · open the app directly at [/ReadCraft/app/](https://arjunwadkarajay.github.io/ReadCraft/app/)
+
 An AI-first reader for books and papers, built for the Sarvam AI hackathon reading track.
 It's a static web app (no server), so you can host `dist/` on GitHub Pages or any static host.
 It works on desktop, tablets and phones, and is designed so a desktop (Electron) build can be added later.
@@ -60,7 +62,7 @@ Non-secret defaults can be set at build time with `VITE_*` variables (see `.env.
 
 ## Look and feel
 
-- **One neutral look**, black on white or white on black, with **light, dark or system** mode switchable from the top bar. There are no colour themes to pick.
+- **One neutral look**, black on white or white on black, **light by default**, with dark or follow-the-system mode in Settings → Appearance or from the top bar. There are no colour themes to pick.
 - **Interface language**: English and Hindi are built in. Any other Indian language can be generated once with your AI provider (**Settings → Appearance → Generate with AI**) and is then saved on the device. Urdu, Kashmiri and Sindhi switch the layout to right-to-left.
 - **Phones and tablets**: on phones and portrait tablets the page fills the screen and the tools open as a bottom sheet from a labelled tab bar (drag the sheet down to close, up to expand). Selecting text with a long-press brings up the action bar. Dialogs and menus open as bottom sheets, and the library has a section switcher in place of the sidebar.
 - Motion respects the system's *reduce motion* setting.
@@ -108,6 +110,6 @@ deletes data is exposed. See `src/app/AgentTools.jsx`.
 One-time setup: in the repo go to **Settings → Pages** and set **Source** to **GitHub Actions**.
 The workflow also tries to turn Pages on itself; if the first run fails at *configure-pages*
 with "Not Found", Pages is still off: do the setup above and re-run.
-The site is then served at `https://<owner>.github.io/ReadCraft/`, with the app at `/ReadCraft/app/`.
+The site is then served at `https://<owner>.github.io/ReadCraft/`, with the app at `/ReadCraft/app/`. This repo's copy is live at <https://arjunwadkarajay.github.io/ReadCraft/>.
 
 Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, sign-in, sync engine, `remote/` Drive and GitHub, backups), `workers/` (GitHub sign-in helper), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).

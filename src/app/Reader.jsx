@@ -58,6 +58,8 @@ function SelectionToolbar({ stageRef, panelRef }) {
   const ref = useRef(null);
   const phone = useMedia(PHONE);
   const coarse = useMedia("(pointer: coarse)");
+  const pressing = useRef(false);
+  const tapped = useRef(0);
 
   // Position from the current selection; phones centre the bar above the sheet.
   useLayoutEffect(() => {
@@ -89,7 +91,8 @@ function SelectionToolbar({ stageRef, panelRef }) {
     const onChange = () => {
       clearTimeout(timer);
       const s = window.getSelection();
-      if (!s?.toString().trim()) return (timer = setTimeout(() => app.set({ toolbar: null }), 120));
+      // A tap on the toolbar can clear the selection first (phones): keep the bar for that tap.
+      if (!s?.toString().trim()) return (timer = setTimeout(() => !pressing.current && app.set({ toolbar: null }), 120));
       // Touch selection has no mouseup: wait for the handles to settle.
       if (coarse && document.getElementById("viewer")?.contains(s.anchorNode)) timer = setTimeout(place, 400);
     };
@@ -129,12 +132,31 @@ function SelectionToolbar({ stageRef, panelRef }) {
       role="toolbar"
       aria-label={t("sel.explain")}
       hidden={!toolbar}
-      onPointerDown={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        pressing.current = true;
+      }}
+      onPointerUp={() => (pressing.current = false)}
+      onPointerCancel={() => (pressing.current = false)}
       onMouseDown={(e) => e.preventDefault()}
     >
       {SEL_ACTIONS.map((x, i) =>
         x ? (
-          <button key={x[0]} data-act={x[0]} data-tip={t(x[2])} aria-label={t(x[2])} onClick={() => act(x[0])}>
+          <button
+            key={x[0]}
+            data-act={x[0]}
+            data-tip={t(x[2])}
+            aria-label={t(x[2])}
+            // Touch: act on release. On iPhones a tap that dismisses the selection may never become a click.
+            onPointerUp={(e) => {
+              pressing.current = false;
+              if (e.pointerType === "mouse") return;
+              e.preventDefault();
+              tapped.current = Date.now();
+              act(x[0]);
+            }}
+            onClick={() => Date.now() - tapped.current > 800 && act(x[0])}
+          >
             <Icon name={x[1]} size={18} />
           </button>
         ) : (
