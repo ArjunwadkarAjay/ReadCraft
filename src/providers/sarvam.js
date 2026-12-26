@@ -87,8 +87,13 @@ export function createSarvamProvider(conn) {
 
     // Speech to text (saaras): English and 22 Indian languages. lang "unknown" detects it.
     async stt({ blob, lang = "unknown", model = "saaras:v4" }) {
-      const ext = /ogg/.test(blob.type) ? "ogg" : /mp4|aac/.test(blob.type) ? "m4a" : /wav/.test(blob.type) ? "wav" : "webm";
-      const file = new File([blob], `speech.${ext}`, { type: blob.type || "audio/webm" });
+      // Sarvam takes plain types ("audio/webm"), not ones with parameters
+      // ("audio/webm;codecs=opus", which is what browsers record).
+      const base = (blob.type || "").split(";")[0].trim().toLowerCase();
+      const TYPES = { "audio/webm": "webm", "video/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "video/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/flac": "flac" };
+      const ext = TYPES[base] || "webm";
+      const type = base === "video/mp4" ? "audio/mp4" : base === "video/webm" ? "audio/webm" : TYPES[base] ? base : "audio/webm";
+      const file = new File([blob], `speech.${ext}`, { type });
       const res = await client.speechToText.transcribe({ file, model, mode: "transcribe", language_code: STT_LANGS.includes(lang) ? lang : "unknown" });
       return { text: (res.transcript || "").trim(), lang: res.language_code || lang };
     },
