@@ -76,7 +76,14 @@ jobs:
 
       # Windows stays unsigned (SmartScreen asks once) until a certificate is
       # added as the WIN_CSC_LINK / WIN_CSC_KEY_PASSWORD secrets.
-      - run: npx electron-builder ${{ matrix.target }} --publish never
+      - shell: bash
+        run: |
+          # A secret that isn't set arrives as an empty value, which
+          # electron-builder would read as a certificate path: drop those.
+          for v in CSC_LINK CSC_KEY_PASSWORD WIN_CSC_LINK WIN_CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!v:-}" ]; then unset "$v"; fi
+          done
+          npx electron-builder ${{ matrix.target }} --publish never
         env:
           # The Mac certificate is only for the Mac build; Windows has its own.
           CSC_LINK: ${{ runner.os == 'macOS' && secrets.CSC_LINK || '' }}
