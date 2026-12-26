@@ -101,7 +101,7 @@ function NewJob({ draft = {}, close }) {
   );
   return (
     <>
-      <Head title={t("job.new")} sub={book.title.replace(/\.pdf$/i, "")} back={() => app.set({ jobsOpen: { view: "list" } })} close={close} />
+      <Head title={t("job.new")} sub={book.title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")} back={() => app.set({ jobsOpen: { view: "list" } })} close={close} />
       <div className="job-form" id="job-form">
         <div className="job-kinds" role="radiogroup" aria-label={t("job.what")}>
           {JOB_KINDS.map(([k, ic]) => (
@@ -235,7 +235,7 @@ function JobList({ close }) {
     <>
       <Head title={t("job.title")} sub={t("job.sub")} close={close} />
       <div className="job-list-wrap">
-        {book && <Btn className="primary block" id="job-new" icon="plus" label={t("job.newFor", { title: book.title.replace(/\.pdf$/i, "") })} onClick={() => openJobs({})} />}
+        {book && <Btn className="primary block" id="job-new" icon="plus" label={t("job.newFor", { title: book.title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "") })} onClick={() => openJobs({})} />}
         {!jobs.length ? (
           <Empty icon="layers">
             <p>{t(book ? "job.empty" : "job.emptyNoBook")}</p>
@@ -250,7 +250,7 @@ function JobList({ close }) {
                 <div className="job-main">
                   <strong>{label(j)}</strong>
                   <small>
-                    {j.bookTitle.replace(/\.pdf$/i, "")}
+                    {j.bookTitle.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")}
                     {j.opts.lang && j.kind !== "rewrite" ? ` · ${displayLang(j.opts.lang)}` : ""}
                   </small>
                   <div className="job-bar" role="progressbar" aria-valuemin={0} aria-valuemax={j.total} aria-valuenow={j.next || 0}>
@@ -312,7 +312,7 @@ function JobResult({ id }) {
     );
   return (
     <>
-      <Head title={label(job)} sub={`${job.bookTitle.replace(/\.pdf$/i, "")} · ${statusText(job)}`} back={() => openJobs()} />
+      <Head title={label(job)} sub={`${job.bookTitle.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")} · ${statusText(job)}`} back={() => openJobs()} />
       <div className="job-results" id="job-results">
         {!items ? null : !items.length ? (
           <Empty icon="file">

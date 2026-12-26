@@ -1,3 +1,4 @@
+import { BOOK_RE } from "../formats/types.js";
 // Browse a GitHub repository for PDFs to add (Add → GitHub). Public repos need no
 // token; the connected account's token also opens its private repos. Saving the
 // library to GitHub is done by remote/github.js.
@@ -38,7 +39,7 @@ export function createGitHubStore({ repo, branch = "main", token = "" }) {
     async listDocuments() {
       const res = await call(`${base}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
       const { tree } = await res.json();
-      return tree.filter((t) => t.type === "blob" && /\.pdf$/i.test(t.path)).map((t) => ({ path: t.path, size: t.size }));
+      return tree.filter((t) => t.type === "blob" && BOOK_RE.test(t.path)).map((t) => ({ path: t.path, size: t.size }));
     },
 
     async readFile(path) {

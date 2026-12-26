@@ -1361,3 +1361,22 @@ dialog.modal.jobs-dialog[open] { display: flex; }
   .draw-bar .seg-sep { display: none; }
   .draw-bar .swatch { margin-inline: 2px; }
 }
+
+/* ---------- books that aren't PDFs: HTML pages, laid out at one width and scaled ---------- */
+.viewer.flow .pdf-page { overflow: hidden; }
+.flow-page { position: absolute; top: 0; left: 0; transform-origin: 0 0; box-sizing: border-box; padding: 34px 36px 40px; font: 17px/1.62 Georgia, "Noto Serif", "Noto Serif Devanagari", "Times New Roman", serif; color: #1c1c1c; text-align: start; overflow-wrap: break-word; -webkit-user-select: text; user-select: text; cursor: text; }
+.flow-page > :first-child { margin-top: 0; }
+.flow-page p { margin: 0 0 0.75em; }
+.flow-page h1, .flow-page h2, .flow-page h3, .flow-page h4, .flow-page h5, .flow-page h6 { font-family: inherit; line-height: 1.25; margin: 1.1em 0 0.5em; letter-spacing: 0; }
+.flow-page h1 { font-size: 1.6em; } .flow-page h2 { font-size: 1.35em; } .flow-page h3 { font-size: 1.15em; } .flow-page h4, .flow-page h5, .flow-page h6 { font-size: 1em; }
+.flow-page img { display: block; max-width: 100%; height: auto; margin: 0.6em auto; }
+.flow-page blockquote { margin: 0 0 0.75em; padding-inline-start: 1em; border-inline-start: 3px solid #ddd; color: #444; }
+.flow-page ul, .flow-page ol { margin: 0 0 0.75em; padding-inline-start: 1.4em; }
+.flow-page pre { white-space: pre-wrap; font-size: 0.85em; background: #f6f6f6; padding: 0.6em; border-radius: 4px; }
+.flow-page table { border-collapse: collapse; margin: 0 0 0.75em; font-size: 0.9em; }
+.flow-page td, .flow-page th { border: 1px solid #ddd; padding: 3px 6px; }
+.flow-page hr { border: 0; border-top: 1px solid #ddd; margin: 1.2em 0; }
+.viewer.comic .flow-page { padding: 0; }
+.viewer.comic .flow-page img.comic { width: 100%; margin: 0; }
+.viewer.drawing .flow-page { pointer-events: none; }
+.dropzone .formats-hint { font-size: 0.78rem; opacity: 0.8; max-width: 34ch; text-wrap: balance; margin-top: 4px; }

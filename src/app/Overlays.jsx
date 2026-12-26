@@ -1,6 +1,7 @@
 // Toasts, the ask/confirm dialog, the popover menu and the add-to-library dialog.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ACCEPT } from "../formats/types.js";
 import { getSettings, oauthConfig } from "../config.js";
 import { githubToken } from "../storage/auth.js";
 import { createGitHubStore } from "../storage/github.js";
@@ -252,10 +253,11 @@ export function AddDialog() {
             <span className="field-hint pointer-only">{t("add.browse")}</span>
             <strong className="touch-only">{t("add.tap")}</strong>
             <span className="field-hint touch-only">{t("add.tapHint")}</span>
+            <span className="field-hint formats-hint">{t("add.formats")}</span>
             <input
               type="file"
               id="file-input"
-              accept="application/pdf"
+              accept={ACCEPT}
               multiple
               hidden
               onChange={async (e) => {
@@ -272,7 +274,7 @@ export function AddDialog() {
       {pane === "link" && (
         <form className="add-pane" id="link-form" onSubmit={submit(() => addFromUrl(url.trim(), folder))}>
           <div className="row">
-            <input className="grow" id="link-url" type="url" required placeholder="https://arxiv.org/pdf/…" aria-label={t("add.link")} value={url} onChange={(e) => setUrl(e.target.value)} />
+            <input className="grow" id="link-url" type="text" inputMode="url" required placeholder="https://en.wikipedia.org/wiki/…" aria-label={t("add.link")} value={url} onChange={(e) => setUrl(e.target.value)} />
             <Btn type="submit" className="primary" label={t("common.open")} loading={loading} />
           </div>
           <p className="field-hint">{t("add.linkHint")}</p>

@@ -13,6 +13,7 @@
 // by the OS (Electron safeStorage) in the main process and never shows them here.
 import { getSettings, oauthConfig, saveSettings } from "../config.js";
 import { host, isDesktop } from "../platform.js";
+import { BOOK_MIMES } from "../formats/types.js";
 
 export class NeedsSignIn extends Error {
   constructor(provider, message = "Sign in again to keep saving.") {
@@ -134,7 +135,7 @@ export async function pickFromDrive({ folders = false } = {}) {
   const P = window.google.picker;
   const view = folders
     ? new P.DocsView(P.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes("application/vnd.google-apps.folder")
-    : new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setMimeTypes("application/pdf");
+    : new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setMimeTypes(BOOK_MIMES);
   return new Promise((resolve) => {
     const builder = new P.PickerBuilder()
       .setOAuthToken(token)

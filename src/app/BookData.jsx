@@ -186,7 +186,7 @@ export function BookDataDialog() {
       <header className="modal-head">
         <div>
           <h2 id="bd-title">{t(mode === "import" ? "bd.importTitle" : "bd.exportTitle")}</h2>
-          <p className="field-hint">{book?.title.replace(/\.pdf$/i, "")}</p>
+          <p className="field-hint">{book?.title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")}</p>
         </div>
         <div className="seg sm" role="tablist">
           {["export", "import"].map((m) => (

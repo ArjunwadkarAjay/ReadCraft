@@ -77,7 +77,7 @@ export function hue(str = "") {
 // Generated book cover (no images needed).
 export function cover(title, { small = false } = {}) {
   const h = hue(title);
-  const initials = title.replace(/\.pdf$/i, "").split(/[\s_-]+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
+  const initials = title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "").split(/[\s_-]+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
   return `<div class="cover${small ? " small" : ""}" style="--h:${h}"><span>${esc(initials || "?")}</span></div>`;
 }
 

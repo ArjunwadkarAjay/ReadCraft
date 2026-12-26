@@ -85,6 +85,15 @@ const handlers = {
     return shell.openPath(dataRoot());
   },
   openExternal: (url) => (/^https:\/\//.test(url) ? shell.openExternal(url) : undefined),
+  // Download a book or web page for "Add → Link". The desktop app isn't held
+  // back by other sites' cross-origin rules. http(s) only, 60 MB at most.
+  fetchUrl: async (url) => {
+    if (!/^https?:\/\//i.test(url)) throw new Error("Only http and https links can be added.");
+    const res = await net.fetch(url, { redirect: "follow", headers: { "user-agent": "Mozilla/5.0 (ReadCraft desktop)" } });
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.length > 60 * 1024 * 1024) throw new Error("That file is too large (over 60 MB).");
+    return { ok: res.ok, status: res.status, type: res.headers.get("content-type") || "", url: res.url || url, bytes: buf };
+  },
 };
 
 // ---------- sign-in (connected storage) ----------

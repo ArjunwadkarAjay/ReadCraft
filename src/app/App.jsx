@@ -44,7 +44,7 @@ function ViewSwitch() {
       </button>
       <button role="tab" aria-selected={view === "reader"} data-view="reader" className={view === "reader" ? "active" : ""} disabled={!book} onClick={() => showView("reader")}>
         <Icon name="book" size={18} />
-        <span id="nav-book">{book ? book.title.replace(/\.pdf$/i, "") : t("nav.reader")}</span>
+        <span id="nav-book">{book ? book.title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "") : t("nav.reader")}</span>
       </button>
     </nav>
   );

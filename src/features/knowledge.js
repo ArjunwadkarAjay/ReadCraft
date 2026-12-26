@@ -71,4 +71,4 @@ export function download(name, content, mime = "text/plain") {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-export const slugify = (s) => s.toLowerCase().replace(/\.pdf$/i, "").replace(/[^\w\u0900-\u0DFF]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "book";
+export const slugify = (s) => s.toLowerCase().replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "").replace(/[^\w\u0900-\u0DFF]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "book";

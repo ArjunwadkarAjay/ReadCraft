@@ -51,7 +51,7 @@ export function exportData(book, parts, { pictures = true } = {}) {
 
 // Readable export of the chosen parts, for people or to hand to any AI.
 export function exportMarkdown(book, parts) {
-  const L = [`# ${book.title.replace(/\.pdf$/i, "")}`, "", `> Exported from ReadCraft on ${new Date().toISOString().slice(0, 10)}. Quotes are verbatim from the book.`, ""];
+  const L = [`# ${book.title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")}`, "", `> Exported from ReadCraft on ${new Date().toISOString().slice(0, 10)}. Quotes are verbatim from the book.`, ""];
   const notes = (book.notes || []).filter((n) => parts.includes(partOfNote(n))).sort((a, b) => a.page - b.page);
   const titles = { annotations: "Highlights and notes", explanations: "Explanations and summaries", rewrites: "Rewrites", translations: "Translations" };
   for (const part of ["annotations", "explanations", "rewrites", "translations"]) {

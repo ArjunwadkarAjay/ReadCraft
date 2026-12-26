@@ -1,3 +1,4 @@
+import { BOOK_RE } from "../formats/types.js";
 // Open PDFs shared on Google Drive as "Anyone with the link" (Add → Drive), with
 // the site's browser API key. Saving the library to Drive is remote/gdrive.js.
 const DRIVE = "https://www.googleapis.com/drive/v3";
@@ -17,10 +18,10 @@ export function createDriveStore({ apiKey = "", folderId = "" }) {
     async listDocuments(folderLink = folderId) {
       const { headers, q } = await authQuery();
       const id = parseDriveId(folderLink);
-      const query = encodeURIComponent(`'${id}' in parents and mimeType='application/pdf' and trashed=false`);
+      const query = encodeURIComponent(`'${id}' in parents and mimeType!='application/vnd.google-apps.folder' and trashed=false`);
       const res = await fetch(`${DRIVE}/files?q=${query}&fields=files(id,name,size)&pageSize=200${q}`, { headers });
       if (!res.ok) throw new Error(`Drive ${res.status}: ${await res.text()}`);
-      return (await res.json()).files;
+      return (await res.json()).files.filter((f) => BOOK_RE.test(f.name));
     },
 
     async readFile(link) {

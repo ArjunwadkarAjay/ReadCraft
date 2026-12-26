@@ -11,6 +11,7 @@
 import { langName } from "../config.js";
 import { local } from "../storage/local.js";
 import { toMarkdown } from "./knowledge.js";
+import { bookName, extOf, mimeOf } from "../formats/types.js";
 
 export const ROOTS = [
   { id: "library", icon: "library", label: "lib.root.library", hint: "lib.root.library.hint" },
@@ -148,12 +149,12 @@ export class Library {
 
     for (const it of this.items()) {
       const b = it.book;
-      const base = safeName(b.title.replace(/\.pdf$/i, ""));
+      const base = safeName(bookName(b.title));
       const dir = dirOf(it);
       if (it.kind === "book") {
-        const path = unique(dir, base, ".pdf");
+        const path = unique(dir, base, `.${extOf(b.format)}`);
         pdfPaths[b.id] = path;
-        files.push({ path, mime: "application/pdf", hash: `pdf:${b.id}`, kind: "pdf", bookId: b.id, load: () => local.getFile(b.id) });
+        files.push({ path, mime: mimeOf(b.format || "pdf"), hash: `pdf:${b.id}`, kind: "pdf", bookId: b.id, load: () => local.getFile(b.id) });
       } else if (it.kind === "knowledge") {
         text(unique(dir, base, ".md"), toMarkdown(b, { stamp: false }), "text/markdown", { kind: "knowledge", bookId: b.id });
       } else if (it.kind === "translation") {

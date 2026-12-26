@@ -58,6 +58,7 @@ signing secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`, and for macOS notarisation
     storage: { kind: "desktop", list, keys, get, put, delete, clear, usage, persist },
     openDataFolder(),              // show the data folder in Finder / Explorer
     openExternal(url),             // https links only
+    fetchUrl(url),                 // { ok, status, type, url, bytes } for Add → Link (no CORS)
   };
   ```
 

@@ -22,6 +22,7 @@ import { NeedsSignIn, githubToken, googleToken } from "./auth.js";
 import { local, newBook, onLocalChange } from "./local.js";
 import { driveRemote } from "./remote/gdrive.js";
 import { githubRemote } from "./remote/github.js";
+import { BOOK_RE, bookName } from "../formats/types.js";
 
 const ROOTS = ["library", "knowledge", "translations", "stories"];
 const PUSH_DELAY = 3000;
@@ -217,7 +218,7 @@ async function pullFrom(remote, listing, m) {
   // PDFs added straight into the library folder (in Drive or the repo).
   const known = new Set([...Object.keys(m.files), ...(index?.books || []).map((b) => b.pdf).filter(Boolean)]);
   for (const f of listing.files) {
-    if (!f.path.startsWith("library/") || !/\.pdf$/i.test(f.path) || known.has(f.path)) continue;
+    if (!f.path.startsWith("library/") || !BOOK_RE.test(f.path) || known.has(f.path)) continue;
     const id = `remote-${hashText(f.path).replace(/[^\w]/g, "")}`;
     if (!(await local.getBook(id))) {
       const title = f.path.split("/").pop();
@@ -331,9 +332,10 @@ export async function addFromDrivePicks(picks, folderId, folderDir) {
   const taken = new Set(current.listing.files.map((f) => f.path.toLowerCase()));
   const ids = [];
   for (const p of picks) {
-    const base = safeName(p.name.replace(/\.pdf$/i, ""));
-    let path = `${folderDir}/${base}.pdf`;
-    for (let n = 2; taken.has(path.toLowerCase()); n++) path = `${folderDir}/${base} (${n}).pdf`;
+    const base = safeName(bookName(p.name));
+    const ext = BOOK_RE.exec(p.name)?.[0] || ".pdf";
+    let path = `${folderDir}/${base}${ext}`;
+    for (let n = 2; taken.has(path.toLowerCase()); n++) path = `${folderDir}/${base} (${n})${ext}`;
     taken.add(path.toLowerCase());
     const copy = await remote.copyIn(p.id, path);
     const id = `gdrive-${copy.id}`;

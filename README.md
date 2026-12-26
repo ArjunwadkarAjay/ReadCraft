@@ -67,6 +67,8 @@ Non-secret defaults can be set at build time with `VITE_*` variables (see `.env.
 - **Rewrite** any passage: simpler, shorter, clearer, more formal, friendlier, as bullets, or your own instruction. The new text appears over the original. Hold it to peek at the original, switch per passage from its card, or choose for all in Settings → Reading.
 - **Zoom** to fit the width, fit the whole page on screen, or a fixed size, from the zoom menu or by pinching.
 - **Jobs** run Explain, Translate, Rewrite, Summarise or Stories over a range of pages or the whole book, in the background, with progress, pause and resume. Results are saved where the one-page feature saves them, and can be downloaded as Markdown.
+- **Many book formats**: PDF, EPUB, Kindle (MOBI, AZW3, AZW, PRC), Word (.docx), HTML, plain text, Markdown, FictionBook (FB2) and comics (CBZ). Every feature works on all of them. Store-bought Kindle and other copy-protected (DRM) books can't be opened by any app but the store's own; DRM-free copies open fine.
+- **Add from a link**: a link to any of those files, or to a web page: the page's article is kept as a book with its pictures. In a browser, only sites that let other sites read them can be added (Wikipedia, arXiv and GitHub links work); the desktop app can add any page.
 - **Draw and write on pages**: pen, marker, text boxes (any language) and an eraser, with undo. **Rotate** pages a quarter turn at a time. Download the PDF with your drawings, text, highlights and rotation written into it.
 - **Export and import a book's data**: highlights and notes, explanations and summaries, rewrites, translations, stories, chats and drawings, all together or any of them. Use a ReadCraft file to bring it back on another device, or Markdown to read or give to any AI.
 - **Phones held sideways** get their own layout: the page keeps the full width and the tools slide in from the right.
@@ -122,3 +124,8 @@ with "Not Found", Pages is still off: do the setup above and re-run.
 The site is then served at `https://<owner>.github.io/ReadCraft/`, with the app at `/ReadCraft/app/`. This repo's copy is live at <https://arjunwadkarajay.github.io/ReadCraft/>.
 
 Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, sign-in, sync engine, `remote/` Drive and GitHub, backups), `workers/` (GitHub sign-in helper), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).
+
+## Third-party code
+
+- `src/formats/vendor/mobi.js` is [foliate-js](https://github.com/johnfactotum/foliate-js)'s MOBI/KF8 parser, MIT licence (kept in the file).
+- Packages: pdf.js, pdf-lib, fflate, mammoth and the others in `package.json`, each under its own licence.

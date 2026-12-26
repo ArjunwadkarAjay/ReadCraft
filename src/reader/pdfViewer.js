@@ -27,6 +27,21 @@ const KEEP_RENDERED = PHONE ? 8 : 20;
 
 const PIN_ICON = { note: "pencil", explanation: "sparkles", translation: "languages", qa: "chat", rewrite: "wand", summary: "bookmark" };
 
+// Books that aren't PDFs (EPUB, Kindle, Word, HTML, text, ...) are laid out
+// as pages FLOW_W wide at zoom 1, always the same width, so a highlight or a
+// drawing stays on its words wherever the book is opened.
+const FLOW_W = 460;
+const FLOW_MAX_FIT = 1.25;
+const flowEstimate = (p) => (/<img/.test(p.html) && !p.text ? 620 : Math.round(80 + (p.text.length / 50) * 27 + (p.html.match(/<(p|h\d|li|blockquote)[\s>]/g) || []).length * 9 + (p.html.match(/<img/g) || []).length * 260));
+
+// Page text of any book without showing it (used by jobs that run in the background).
+export async function loadBookText(bytes, format = "pdf") {
+  if (format === "pdf") return loadPdfText(bytes);
+  const { openFlowBook } = await import("../formats/index.js");
+  const book = await openFlowBook(bytes, format);
+  return { numPages: book.pages.length, pageText: async (n) => book.pages[n - 1]?.text || "", destroy: async () => {} };
+}
+
 // Page text from a PDF without showing it (used by jobs that run in the background).
 export async function loadPdfText(bytes) {
   const task = pdfjsLib.getDocument({ data: bytes.slice() });
@@ -139,7 +154,7 @@ export class PdfViewer {
       const tall = this.container.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
       if (tall > 0) s = Math.min(s, tall / this.pageSize.height);
     }
-    return Math.max(MIN_SCALE, Math.min(MAX_FIT, Math.floor(s * 1000) / 1000));
+    return Math.max(MIN_SCALE, Math.min(this.flow ? FLOW_MAX_FIT : MAX_FIT, Math.floor(s * 1000) / 1000));
   }
 
   // Opens a document fitted to the reader's width. If the reader is still hidden,
@@ -149,8 +164,10 @@ export class PdfViewer {
     return ((page.rotate || 0) + this.rotation) % 360;
   }
 
-  async open(bytes, { rotation = 0 } = {}) {
+  async open(bytes, { rotation = 0, format = "pdf" } = {}) {
     this.close();
+    this.format = format;
+    if (format !== "pdf") return this.openFlow(bytes, format);
     this.rotation = rotation;
     this.task = pdfjsLib.getDocument({ data: bytes.slice() });
     this.pdf = await this.task.promise;
@@ -160,13 +177,33 @@ export class PdfViewer {
     this.fitWidth = true;
     this.fitMode = "width";
     this.scale = this.fitScale() ?? 1.25;
+    return this.makeSlots();
+  }
+
+  // A book that isn't a PDF: its pages are clean HTML (see formats/).
+  async openFlow(bytes, format) {
+    const { openFlowBook } = await import("../formats/index.js");
+    const book = await openFlowBook(bytes, format);
+    this.flow = book;
+    this.rotation = 0;
+    this.pdf = { numPages: book.pages.length, flow: true };
+    this.pageSize = { width: FLOW_W, height: 900 };
+    this.fitWidth = true;
+    this.fitMode = "width";
+    this.scale = this.fitScale() ?? 1;
+    this.container.classList.add("flow");
+    this.container.classList.toggle("comic", Boolean(book.fixed));
+    return this.makeSlots((n) => ({ width: FLOW_W, height: flowEstimate(book.pages[n - 1]) }));
+  }
+
+  makeSlots(sizeOf = () => null) {
     for (let n = 1; n <= this.pdf.numPages; n++) {
       const el = document.createElement("div");
       el.className = "pdf-page";
       el.dataset.page = n;
       el.innerHTML = `<div class="page-num">${n}</div>`;
       this.container.appendChild(el);
-      this.pages[n] = { el, rendered: false, size: null };
+      this.pages[n] = { el, rendered: false, size: sizeOf(n) };
       this.sizeSlot(n);
       this.renderObserver.observe(el);
       this.pageObserver.observe(el);
@@ -224,6 +261,8 @@ export class PdfViewer {
     this.task?.destroy().catch(() => {});
     this.task = null;
     this.pdf = null;
+    this.flow = null;
+    this.container.classList.remove("flow", "comic");
     this.pages = [];
     this.textCache.clear();
     this.container.innerHTML = "";
@@ -234,6 +273,7 @@ export class PdfViewer {
   }
 
   async renderPage(n) {
+    if (this.flow) return this.renderFlowPage(n);
     const slot = this.pages[n];
     if (!slot || slot.rendered || slot.rendering) return;
     slot.rendering = true;
@@ -312,7 +352,7 @@ export class PdfViewer {
 
   // Turn every page by the reader's rotation (0, 90, 180, 270), keeping the place.
   async setRotation(deg) {
-    if (!this.pdf) return;
+    if (!this.pdf || this.flow) return;
     const d = ((deg % 360) + 360) % 360;
     if (d === this.rotation) return;
     const turn = (d - this.rotation + 360) % 360;
@@ -325,6 +365,52 @@ export class PdfViewer {
     }
     const fit = this.fitWidth && this.fitScale();
     this.applyScale(fit || this.scale);
+  }
+
+  async renderFlowPage(n) {
+    const slot = this.pages[n];
+    if (!slot || slot.rendered || slot.rendering) return;
+    slot.rendering = true;
+    const { el } = slot;
+    const box = document.createElement("div");
+    box.className = "flow-page";
+    box.style.width = `${FLOW_W}px`;
+    box.style.transform = `scale(${this.scale})`;
+    // made by formats/ from parsed, cleaned nodes: no scripts, styles or links
+    box.innerHTML = this.flow.pages[n - 1].html;
+    const hl = document.createElement("div");
+    hl.className = "highlight-layer";
+    el.style.setProperty("--scale-factor", this.scale);
+    el.replaceChildren(box, hl, this.marks.makeLayer(n), this.makeAnnotLayer());
+    el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
+    await Promise.all([...box.querySelectorAll("img")].map((i) => i.decode().catch(() => {})));
+    // (a zoom meanwhile is fine: it re-scales this box in place)
+    if (this.pages[n] !== slot || !box.isConnected) return void (slot.rendering = false);
+    this.fitFlowHeight(n, box);
+    slot.rendered = true;
+    slot.rendering = false;
+    this.drawHighlights(n);
+    this.marks.draw(n);
+    this.trimRendered();
+  }
+
+  // A flow page takes its content's height; pages above the screen growing or
+  // shrinking would move the text being read, so the scroll follows.
+  fitFlowHeight(n, box) {
+    const slot = this.pages[n];
+    const h = Math.max(200, Math.ceil(box.offsetHeight));
+    if (slot.size?.height === h) return;
+    const c = this.container;
+    const above = slot.el.offsetTop + slot.el.offsetHeight <= c.scrollTop + 1;
+    const old = slot.el.offsetHeight;
+    slot.size = { width: FLOW_W, height: h };
+    this.sizeSlot(n);
+    if (above) {
+      const prev = c.style.scrollBehavior;
+      c.style.scrollBehavior = "auto";
+      c.scrollTop += slot.el.offsetHeight - old;
+      c.style.scrollBehavior = prev;
+    }
   }
 
   // Manual zoom. Pass "fit" (or "width") to fit the reader's width, "page" to fit
@@ -359,6 +445,14 @@ export class PdfViewer {
     this.renderGen = (this.renderGen || 0) + 1;
     for (let n = 1; n < this.pages.length; n++) {
       const s = this.pages[n];
+      if (this.flow) {
+        // HTML pages just scale; nothing to redraw
+        this.sizeSlot(n);
+        s.el.style.setProperty("--scale-factor", scale);
+        const box = s.el.querySelector(".flow-page");
+        if (box) box.style.transform = `scale(${scale})`;
+        continue;
+      }
       s.rendered = false;
       s.rendering = false;
       // Keep the old picture, stretched, until the sharp one is drawn (no blank flash).
@@ -404,6 +498,7 @@ export class PdfViewer {
   }
 
   async getPageText(n) {
+    if (this.flow) return this.flow.pages[n - 1]?.text || "";
     if (this.textCache.has(n)) return this.textCache.get(n);
     const page = await this.pdf.getPage(n);
     const tc = await page.getTextContent();

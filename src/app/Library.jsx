@@ -189,7 +189,7 @@ function ItemCard({ item, index }) {
     >
       {art}
       <div className="card-body">
-        <h4 title={item.title}>{item.title.replace(/\.pdf$/i, "")}</h4>
+        <h4 title={item.title}>{item.title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")}</h4>
         <p>{meta || ""}</p>
         {progress !== null && (
           <div className="bar">

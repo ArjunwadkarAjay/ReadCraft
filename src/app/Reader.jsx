@@ -28,6 +28,7 @@ function Dock() {
   const fitTip = fit === "page" ? t("tip.fitPageOn") : fit ? t("tip.fitOn") : t("tip.zoomMenu");
   const annotsOn = useStore((s) => s.annotsOn);
   const draw = useStore((s) => s.draw);
+  const flow = useStore((s) => Boolean(s.book?.format && s.book.format !== "pdf"));
   return (
     <div className="dock glass" id="dock">
       <IconBtn className="sm" id="prev" icon="chevronLeft" size={18} tip={t("tip.prev")} onClick={() => goTo(page - 1)} />
@@ -49,9 +50,13 @@ function Dock() {
             { label: t("zoom.fitWidth"), icon: "fitWidth", active: fit === "width", action: () => setZoom("fit") },
             { label: t("zoom.fitPage"), icon: "fitPage", active: fit === "page", action: () => setZoom("page") },
             { sep: true },
-            { label: t("rotate.right"), icon: "rotateCw", action: () => rotateBook(1) },
-            { label: t("rotate.left"), icon: "rotateCcw", action: () => rotateBook(-1) },
-            { sep: true },
+            ...(flow
+              ? []
+              : [
+                  { label: t("rotate.right"), icon: "rotateCw", action: () => rotateBook(1) },
+                  { label: t("rotate.left"), icon: "rotateCcw", action: () => rotateBook(-1) },
+                  { sep: true },
+                ]),
             ...[0.5, 0.75, 1, 1.25, 1.5, 2].map((z) => ({ label: `${z * 100}%`, active: !fit && Math.abs(zoom - z) < 0.005, action: () => setZoom(z) })),
           ])
         }
@@ -69,7 +74,7 @@ function Dock() {
         onClick={() => setZoom(fit === "page" ? "fit" : "page")}
       />
       <span className="dock-sep" />
-      <IconBtn className="sm" id="rotate" icon="rotateCw" size={18} tip={t("rotate.right")} onClick={() => rotateBook(1)} />
+      {!flow && <IconBtn className="sm" id="rotate" icon="rotateCw" size={18} tip={t("rotate.right")} onClick={() => rotateBook(1)} />}
       <IconBtn className={`sm draw-toggle${draw ? " on" : ""}`} id="draw-toggle" icon="scribble" size={18} tip={t(draw ? "draw.done" : "draw.start")} aria-pressed={Boolean(draw)} onClick={() => setDraw(draw ? null : {})} />
       <IconBtn className={`sm annots-toggle${annotsOn ? " on" : ""}`} id="annots-toggle" icon="eye" size={18} tip={t(annotsOn ? "annot.hide" : "annot.show")} aria-pressed={annotsOn} onClick={() => setAnnotationsOn(!annotsOn)} />
     </div>
@@ -458,6 +463,7 @@ const SIZES = { pen: [1, 2, 4], marker: [2, 4, 7], text: [10, 14, 22], eraser: [
 function DrawBar() {
   const draw = useStore((s) => s.draw);
   const canUndo = useStore((s) => s.canUndo);
+  const flow = useStore((s) => Boolean(s.book?.format && s.book.format !== "pdf"));
   useEffect(() => {
     if (!draw) return;
     const onKey = (e) => {
@@ -500,7 +506,7 @@ function DrawBar() {
         tip={t("common.more")}
         onClick={(e) =>
           openMenu(e.currentTarget, [
-            { label: t("draw.download"), icon: "download", action: () => downloadEditedPdf() },
+            ...(flow ? [] : [{ label: t("draw.download"), icon: "download", action: () => downloadEditedPdf() }]),
             { label: t("draw.clearPage"), icon: "trash", danger: true, action: async () => (await confirmAsk({ title: t("draw.clearPage"), message: t("draw.clearPageQ"), ok: t("common.delete"), danger: true })) && clearMarksOnPage() },
           ])
         }

@@ -30,4 +30,5 @@ contextBridge.exposeInMainWorld("readcraftHost", {
     githubSignOut: call("auth:githubSignOut"),
   },
   openExternal: call("openExternal"),
+  fetchUrl: call("fetchUrl"),
 });
