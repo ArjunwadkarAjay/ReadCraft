@@ -6,7 +6,7 @@ import { download, slugify } from "../features/knowledge.js";
 import { local } from "../storage/local.js";
 import { t } from "../i18n/index.js";
 import { app, confirmAsk, toast, useStore } from "./store.js";
-import { bookChanged, reloadLibrary } from "./actions.js";
+import { bookChanged, reloadLibrary, viewer } from "./actions.js";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Icon, IconBtn, Switch } from "./ui.jsx";
 
@@ -19,6 +19,7 @@ async function loadBook(id) {
 async function saveBook(book) {
   if (app.get().book?.id === book.id) {
     app.set({ chat: book.chat || [], talk: book.talk || [] });
+    viewer?.marks.set(book.marks || []);
     await bookChanged();
   }
   else await local.putBook(book);

@@ -14,7 +14,7 @@ const changed = (e) => changeListeners.forEach((fn) => fn(e));
 
 // What makes a book "changed" for syncing. The reading position is left out, so
 // turning pages never causes an upload.
-const contentOf = (b) => JSON.stringify([b.title, b.notes, b.translations, b.stories, b.chat, b.talk]);
+const contentOf = (b) => JSON.stringify([b.title, b.notes, b.translations, b.stories, b.chat, b.talk, b.marks, b.rotation]);
 const LIBRARY_META = new Set(["folders", "placements"]);
 
 export const local = {

@@ -66,6 +66,14 @@ export function setPageText(mode) {
 export function attachViewer(el) {
   viewer = new PdfViewer(el, {
     peekHint: () => t("annot.peekHint"),
+    // a drawing or text box was added, changed or removed (or undone)
+    onMarks: ({ all }) => {
+      const b = S().book;
+      if (!b) return;
+      b.marks = all.slice();
+      persistSoon();
+      bump();
+    },
     onAnnotation: (id, button) => app.set({ annot: { id, at: button.getBoundingClientRect() }, toolbar: null }),
     onScaleChange: (zoom, fit) => {
       app.set({ zoom, zoomFit: fit });
@@ -143,7 +151,9 @@ export async function openBook(book, bytes) {
   app.set({ book, chat: book.chat || [], talk: book.talk || [], talkOpen: false, annot: null, pendingNotes: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
   document.title = `${book.title} · ReadCraft`;
   showView("reader");
-  await viewer.open(bytes);
+  setDraw(null);
+  await viewer.open(bytes, { rotation: book.rotation || 0 });
+  viewer.marks.set(book.marks || []);
   book.pages = viewer.numPages;
   app.set({ numPages: viewer.numPages });
   persistSoon();
@@ -492,6 +502,8 @@ export async function runRewrite({ text, page, rects }, style, instruction = "")
     const out = (await ai.chat(rewriteMessages({ text, style, instruction, context, bookTitle: title() }))).trim();
     done();
     const note = makeNote({ page, quote: text, note: out, kind: "rewrite", rects, overlay: true, style: instruction || style });
+    // The reader just asked for it: show it, even if pages are set to show the original.
+    if (prefs().pageText === "original") note.show = "changed";
     S().book.notes.push(note);
     persistSoon();
     viewer.setHighlights(highlights());
@@ -645,4 +657,53 @@ export function displayLang(code) {
     if (name && name !== base) return name;
   } catch {}
   return langName(code);
+}
+
+// ---------- rotate, draw and type on pages ----------
+export function rotateBook(dir = 1) {
+  const b = S().book;
+  if (!b || !viewer) return;
+  b.rotation = (((b.rotation || 0) + dir * 90) % 360 + 360) % 360;
+  viewer.setRotation(b.rotation);
+  persistSoon();
+  bump();
+}
+
+export const DRAW_COLORS = ["#111827", "#e11d48", "#2563eb", "#16a34a", "#f59e0b"];
+const DRAW_DEFAULT = { tool: "pen", color: DRAW_COLORS[1], width: 2, size: 14 };
+// d: null to stop, or { tool, color, width, size } (missing fields keep their value)
+export function setDraw(d) {
+  if (!viewer) return;
+  if (d) {
+    const prev = S().draw || JSON.parse(localStorage.getItem("readcraft.draw") || "null") || DRAW_DEFAULT;
+    d = { ...DRAW_DEFAULT, ...prev, ...d };
+    localStorage.setItem("readcraft.draw", JSON.stringify(d));
+    if (panelCovers()) setPanel(false);
+  }
+  viewer.marks.onHistory ||= (can) => app.set({ canUndo: can });
+  viewer.marks.setTool(d);
+  app.set({ draw: d || null, toolbar: null, selection: null });
+}
+export const undoMark = () => viewer?.marks.undo();
+export function clearMarksOnPage(page = viewer?.currentPage) {
+  for (const m of (S().book?.marks || []).filter((m) => m.page === page)) viewer.marks.remove(m.id);
+}
+
+// The PDF with drawings, text boxes, highlights and rotation written into it.
+export async function downloadEditedPdf(id = S().book?.id) {
+  if (S().book?.id === id) await persistNow();
+  const book = await local.getBook(id);
+  const bytes = book && (await local.getFile(id));
+  if (!bytes) return toast(t("err.missingFile"), "error");
+  const tid = toast(t("draw.saving"), "info", { sticky: true });
+  try {
+    const { pdfWithEdits } = await import("../features/pdfEdits.js");
+    const out = await pdfWithEdits(bytes, book);
+    download(`${book.title.replace(/\.pdf$/i, "")} (edited).pdf`, out, "application/pdf");
+  } catch (e) {
+    console.warn(e);
+    toast(t("draw.saveFailed"), "error");
+  } finally {
+    dismissToast(tid);
+  }
 }

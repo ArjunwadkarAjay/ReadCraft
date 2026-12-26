@@ -24,7 +24,10 @@
   },
   "homepage": "https://github.com/ArjunwadkarAjay/ReadCraft#readme",
   "dependencies": {
+    "fflate": "^0.8.4",
+    "mammoth": "^1.13.1",
     "openai": "^7.82.1",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

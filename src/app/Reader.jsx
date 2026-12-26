@@ -5,6 +5,7 @@ import { LEVELS } from "../features/prompts.js";
 import { t } from "../i18n/index.js";
 import { app, ask, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { PHONE, useMedia, useSettings } from "./hooks.js";
+import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf } from "./actions.js";
 import { addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
 import { REWRITE_STYLES } from "../features/prompts.js";
 import { Icon, IconBtn, Markdown, LangOptions } from "./ui.jsx";
@@ -26,6 +27,7 @@ function Dock() {
   const fit = useStore((s) => s.zoomFit);
   const fitTip = fit === "page" ? t("tip.fitPageOn") : fit ? t("tip.fitOn") : t("tip.zoomMenu");
   const annotsOn = useStore((s) => s.annotsOn);
+  const draw = useStore((s) => s.draw);
   return (
     <div className="dock glass" id="dock">
       <IconBtn className="sm" id="prev" icon="chevronLeft" size={18} tip={t("tip.prev")} onClick={() => goTo(page - 1)} />
@@ -47,6 +49,9 @@ function Dock() {
             { label: t("zoom.fitWidth"), icon: "fitWidth", active: fit === "width", action: () => setZoom("fit") },
             { label: t("zoom.fitPage"), icon: "fitPage", active: fit === "page", action: () => setZoom("page") },
             { sep: true },
+            { label: t("rotate.right"), icon: "rotateCw", action: () => rotateBook(1) },
+            { label: t("rotate.left"), icon: "rotateCcw", action: () => rotateBook(-1) },
+            { sep: true },
             ...[0.5, 0.75, 1, 1.25, 1.5, 2].map((z) => ({ label: `${z * 100}%`, active: !fit && Math.abs(zoom - z) < 0.005, action: () => setZoom(z) })),
           ])
         }
@@ -64,6 +69,8 @@ function Dock() {
         onClick={() => setZoom(fit === "page" ? "fit" : "page")}
       />
       <span className="dock-sep" />
+      <IconBtn className="sm" id="rotate" icon="rotateCw" size={18} tip={t("rotate.right")} onClick={() => rotateBook(1)} />
+      <IconBtn className={`sm draw-toggle${draw ? " on" : ""}`} id="draw-toggle" icon="scribble" size={18} tip={t(draw ? "draw.done" : "draw.start")} aria-pressed={Boolean(draw)} onClick={() => setDraw(draw ? null : {})} />
       <IconBtn className={`sm annots-toggle${annotsOn ? " on" : ""}`} id="annots-toggle" icon="eye" size={18} tip={t(annotsOn ? "annot.hide" : "annot.show")} aria-pressed={annotsOn} onClick={() => setAnnotationsOn(!annotsOn)} />
     </div>
   );
@@ -439,6 +446,72 @@ function Rail() {
   );
 }
 
+const DRAW_TOOLS = [
+  ["pen", "pencil", "draw.pen"],
+  ["marker", "highlighter", "draw.marker"],
+  ["text", "textT", "draw.text"],
+  ["eraser", "eraser", "draw.eraser"],
+];
+const SIZES = { pen: [1, 2, 4], marker: [2, 4, 7], text: [10, 14, 22], eraser: [] };
+
+// Drawing and typing on the page: pick a tool, a colour and a size.
+function DrawBar() {
+  const draw = useStore((s) => s.draw);
+  const canUndo = useStore((s) => s.canUndo);
+  useEffect(() => {
+    if (!draw) return;
+    const onKey = (e) => {
+      if (e.target.closest?.("input, textarea, [contenteditable], dialog")) return;
+      if (e.key === "Escape") setDraw(null);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") e.preventDefault(), undoMark();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [Boolean(draw)]);
+  if (!draw) return null;
+  const sizeKey = draw.tool === "text" ? "size" : "width";
+  const sizes = SIZES[draw.tool];
+  return (
+    <div className="draw-bar glass" id="draw-bar" role="toolbar" aria-label={t("draw.start")}>
+      {DRAW_TOOLS.map(([tool, ic, label]) => (
+        <IconBtn key={tool} className={`sm${draw.tool === tool ? " on" : ""}`} data-tool={tool} icon={ic} size={18} tip={t(label)} aria-pressed={draw.tool === tool} onClick={() => setDraw({ tool })} />
+      ))}
+      {draw.tool !== "eraser" && (
+        <>
+          <span className="seg-sep" />
+          {DRAW_COLORS.map((c) => (
+            <button key={c} type="button" className={`swatch${draw.color === c ? " on" : ""}`} style={{ "--c": c }} data-color={c} aria-label={c} aria-pressed={draw.color === c} onClick={() => setDraw({ color: c })} />
+          ))}
+          <span className="seg-sep" />
+          {sizes.map((z, i) => (
+            <button key={z} type="button" className={`size-dot${draw[sizeKey] === z ? " on" : ""}`} data-size={z} data-tip={t(["draw.small", "draw.medium", "draw.large"][i])} aria-label={t(["draw.small", "draw.medium", "draw.large"][i])} onClick={() => setDraw({ [sizeKey]: z })}>
+              <i style={{ width: 5 + i * 4, height: 5 + i * 4 }} />
+            </button>
+          ))}
+        </>
+      )}
+      <span className="seg-sep" />
+      <IconBtn className="sm" id="draw-undo" icon="undo" size={18} tip={t("draw.undo")} disabled={!canUndo} onClick={undoMark} />
+      <IconBtn
+        className="sm"
+        id="draw-more"
+        icon="more"
+        size={18}
+        tip={t("common.more")}
+        onClick={(e) =>
+          openMenu(e.currentTarget, [
+            { label: t("draw.download"), icon: "download", action: () => downloadEditedPdf() },
+            { label: t("draw.clearPage"), icon: "trash", danger: true, action: async () => (await confirmAsk({ title: t("draw.clearPage"), message: t("draw.clearPageQ"), ok: t("common.delete"), danger: true })) && clearMarksOnPage() },
+          ])
+        }
+      />
+      <button type="button" className="btn primary sm done" id="draw-done" onClick={() => setDraw(null)}>
+        {t("draw.done")}
+      </button>
+    </div>
+  );
+}
+
 export function ReaderView({ hidden }) {
   const open = useStore((s) => s.panelOpen);
   const stageRef = useRef(null);
@@ -466,6 +539,7 @@ export function ReaderView({ hidden }) {
       <div className="stage" id="stage" ref={stageRef}>
         <div id="viewer" className="viewer" ref={viewerRef} />
         <Dock />
+        <DrawBar />
         <SelectionToolbar stageRef={stageRef} panelRef={panelRef} />
         <AnnotationCard stageRef={stageRef} />
       </div>

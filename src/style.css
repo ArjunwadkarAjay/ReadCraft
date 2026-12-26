@@ -1307,3 +1307,57 @@ dialog.modal.jobs-dialog[open] { display: flex; }
 .chat-tab > :not(.chat-log) { flex: none; }
 .chat-log { min-height: 120px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 2px 6px 6px; scrollbar-gutter: stable; }
 .chat-tab .composer { position: static; margin: 0; }
+
+/* ---------- drawings and text boxes on pages ---------- */
+.mark-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.mark-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.mark-layer .ink { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.mark-text { position: absolute; font: 500 calc(var(--size) * var(--scale-factor, 1) * 1px) / 1.3 var(--font-sans, system-ui, sans-serif); white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 0.15em; min-width: 1ch; border-radius: 3px; pointer-events: none; }
+.mark-text.editing { outline: 2px dashed var(--accent); outline-offset: 2px; background: rgb(255 255 255 / 0.7); min-width: 5ch; pointer-events: auto; cursor: text; }
+.viewer.drawing .mark-layer { pointer-events: auto; touch-action: none; cursor: crosshair; }
+.viewer.tool-text .mark-layer { touch-action: pan-x pan-y pinch-zoom; cursor: text; }
+.viewer.tool-text .mark-text { pointer-events: auto; cursor: text; }
+.viewer.tool-text .mark-text:hover { outline: 1px dashed var(--line-2); }
+.viewer.tool-eraser .mark-layer { cursor: cell; }
+.viewer.tool-eraser .mark-layer .ink { pointer-events: visibleStroke; }
+.viewer.tool-eraser .mark-text { pointer-events: auto; }
+.viewer.drawing .textLayer, .viewer.drawing .annot-layer, .viewer.drawing .annot-layer * { pointer-events: none !important; }
+.viewer.annots-off .mark-layer { display: none; }
+
+/* draw bar: floats above the dock while drawing */
+.draw-bar { position: absolute; left: 50%; bottom: 80px; translate: -50% 0; z-index: 6; display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 16px; max-width: calc(100% - 24px); overflow-x: auto; scrollbar-width: none; animation: msg-in var(--med) var(--spring) both; }
+.draw-bar .seg-sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--line-2); flex: none; }
+.draw-bar .icon-btn { flex: none; }
+.draw-bar .icon-btn.on { background: var(--ink); color: var(--bg); }
+.swatch { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-2); background: var(--c); cursor: pointer; padding: 0; }
+.swatch.on { box-shadow: 0 0 0 2px var(--ink); }
+.size-dot { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 0; background: none; cursor: pointer; color: var(--ink); }
+.size-dot i { display: block; border-radius: 50%; background: currentColor; }
+.size-dot.on { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.draw-bar .done { flex: none; }
+@media (max-width: 760px) and (min-height: 501px), (max-width: 1100px) and (orientation: portrait) {
+  .draw-bar { bottom: 68px; gap: 2px; padding: 4px; }
+  .swatch { width: 24px; height: 24px; }
+}
+@media (orientation: landscape) and (max-height: 500px) { .draw-bar { bottom: 58px; } }
+/* rewrites and translations on the page keep their lists and paragraphs */
+.annot-over-text { white-space: normal; line-height: 1.25; }
+.annot-over-text > * { margin: 0; }
+.annot-over-text > * + * { margin-top: 0.25em; }
+.annot-over-text ul, .annot-over-text ol { padding-inline-start: 1.15em; }
+.annot-over-text li + li { margin-top: 0.1em; }
+.annot-over-text h3, .annot-over-text h4, .annot-over-text h5, .annot-over-text h6 { font-size: 1.05em; font-weight: 700; }
+.annot-over.grow { box-shadow: 0 6px 16px rgb(0 0 0 / 0.12); }
+/* narrow phones: the dock keeps what has no other way in (pinch zooms; rotate is in the zoom menu) */
+@media (max-width: 430px) {
+  .dock #zoom-out, .dock #zoom-in, .dock #rotate { display: none; }
+}
+@media (max-width: 350px) {
+  .dock #prev, .dock #next { display: none; }
+}
+.dock { max-width: calc(100vw - 16px); }
+@media (max-width: 760px) and (min-height: 501px), (max-width: 1100px) and (orientation: portrait) {
+  .draw-bar { flex-wrap: wrap; justify-content: center; overflow: visible; width: max-content; row-gap: 4px; }
+  .draw-bar .seg-sep { display: none; }
+  .draw-bar .swatch { margin-inline: 2px; }
+}
