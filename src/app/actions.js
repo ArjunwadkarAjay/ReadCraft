@@ -6,6 +6,7 @@ import { PdfViewer } from "../reader/pdfViewer.js";
 import { detectFormat, isBookFile, bookName, BOOK_RE } from "../formats/index.js";
 import { local, newBook, hashBytes } from "../storage/local.js";
 import { isProtected } from "../storage/vault.js";
+import { forgetThumb } from "../features/thumbs.js";
 import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
 import { askMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
@@ -288,6 +289,7 @@ export async function deleteItem(item) {
   const id = item.book.id;
   if (item.kind === "book") {
     await local.deleteBook(id);
+    forgetThumb(id);
     delete library.placements[`book:${id}`];
     await library.save();
     if (S().book?.id === id) closeBook();
@@ -723,6 +725,7 @@ export function rotateBook(dir = 1) {
   if (!b || !viewer || viewer.flow) return;
   b.rotation = (((b.rotation || 0) + dir * 90) % 360 + 360) % 360;
   viewer.setRotation(b.rotation);
+  forgetThumb(b.id); // the card shows the page the way it's turned
   persistSoon();
   bump();
 }

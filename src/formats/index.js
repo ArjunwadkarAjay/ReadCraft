@@ -213,7 +213,11 @@ async function fromEpub(bytes) {
     };
     chapters.push(blocksOf(body, src));
   }
-  return { pages: paginate(chapters.filter((c) => c.length)), title: meta("title"), author: meta("creator") };
+  // The cover picture: EPUB 3 marks it in the manifest, EPUB 2 in a <meta name="cover">.
+  const coverItem = opf.querySelector('manifest > item[properties~="cover-image"]') || opf.querySelector(`manifest > item[id="${CSS.escape(opf.querySelector('meta[name="cover"]')?.getAttribute("content") || "-")}"]`);
+  const coverPath = coverItem && resolvePath(opfPath, coverItem.getAttribute("href"));
+  const cover = coverPath && files[coverPath] && /^image\//.test(coverItem.getAttribute("media-type") || mimeFromName(coverPath)) ? dataUrl(files[coverPath], coverItem.getAttribute("media-type") || mimeFromName(coverPath)) : undefined;
+  return { pages: paginate(chapters.filter((c) => c.length)), title: meta("title"), author: meta("creator"), cover };
 }
 
 async function fromMobi(bytes) {
@@ -252,8 +256,13 @@ async function fromMobi(bytes) {
     s.unload?.();
   }
   void encryption;
+  let cover;
+  try {
+    const c = await book.getCover?.();
+    if (c?.size) cover = dataUrl(new Uint8Array(await c.arrayBuffer()), c.type || "image/jpeg");
+  } catch {}
   const m = book.metadata || {};
-  return { pages: paginate(chapters.filter((c) => c.length)), title: m.title, author: [].concat(m.author || [])[0] };
+  return { pages: paginate(chapters.filter((c) => c.length)), title: m.title, author: [].concat(m.author || [])[0], cover };
 }
 
 async function fromDocx(bytes) {

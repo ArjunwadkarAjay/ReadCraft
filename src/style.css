@@ -1417,3 +1417,11 @@ dialog.modal.jobs-dialog[open] { display: flex; }
 .lock-erase { text-align: start; }
 .lock-erase p { margin: 4px 0 10px; color: inherit; }
 .lock-erase .row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Book card showing its first page: a sheet set on a soft background, its
+   bottom running off the card like a page peeking out. */
+.cover.page { background: linear-gradient(180deg, var(--surface-2), color-mix(in srgb, var(--surface-2) 70%, var(--line))); place-items: start center; padding-top: 16px; }
+.cover.page::before { display: none; }
+.cover.page img { width: min(66%, 220px); height: auto; border-radius: 3px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.12); transition: transform var(--slow) var(--spring); }
+.card:hover .cover.page img { transform: translateY(-4px); }
+:root[data-mode="dark"] .cover.page img { box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); }
