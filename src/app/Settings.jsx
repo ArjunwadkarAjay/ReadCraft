@@ -1,10 +1,11 @@
 // Settings: sectioned, changes apply immediately.
 //   Appearance · AI providers · Features · Reading · Storage & data · Desktop app · About
 import { useEffect, useState } from "react";
+import { SearchSettings } from "./Search.jsx";
 import { CAPABILITIES, CONNECTION_TYPES, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
 import { SARVAM_CHAT_MODELS, SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS, SARVAM_VOICES } from "../providers/sarvam.js";
-import { ai } from "../providers/index.js";
-import { UI_LANGS, currentLocale, generateLocale, hasLocale, isBuiltin, setLocale, t } from "../i18n/index.js";
+import { t } from "../i18n/index.js";
+import { LanguagePicker } from "./LanguagePicker.jsx";
 import { host, isDesktop, platformName } from "../platform.js";
 import { storageKind, local } from "../storage/local.js";
 import { formatBytes, hue } from "../ui/dom.js";
@@ -33,6 +34,7 @@ const SECTIONS = [
   ["providers", "key"],
   ["features", "zap"],
   ["reading", "book"],
+  ["search", "search"],
   ["storage", "database"],
   ["desktop", "laptop"],
   ["privacy", "lock"],
@@ -64,34 +66,6 @@ function Appearance() {
   const [s, update] = useDraft();
   const a = s.appearance;
   const set = (patch) => update((n) => Object.assign(n.appearance, patch));
-  const [lang, setLang] = useState(a.uiLang);
-  const [ready, setReady] = useState(true);
-  const [hint, setHint] = useState("");
-  const [generating, run] = useBusy();
-  useEffect(() => {
-    let live = true;
-    hasLocale(lang).then(async (ok) => {
-      if (!live) return;
-      setReady(ok);
-      setHint(isBuiltin(lang) ? "" : ok ? t("appearance.generated") : t("appearance.needsGenerate"));
-      if (ok && lang !== currentLocale()) {
-        set({ uiLang: lang });
-        await setLocale(lang);
-      }
-    });
-    return () => (live = false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang]);
-  const generate = () =>
-    run(() =>
-      busy(async () => {
-        await generateLocale(lang, (m, o) => ai.chat(m, o), (i, n) => setHint(t("appearance.generating", { i, n })));
-        setReady(true);
-        set({ uiLang: lang });
-        await setLocale(lang);
-        toast(t("appearance.generatedToast"), "success");
-      }),
-    ).catch(() => {});
   return (
     <>
       <section className="group">
@@ -107,17 +81,7 @@ function Appearance() {
       </section>
       <section className="group">
         <h4>{t("appearance.language")}</h4>
-        <div className="row">
-          <select data-uilang className="grow" value={lang} aria-label={t("appearance.language")} onChange={(e) => setLang(e.target.value)}>
-            {UI_LANGS.map(([c, n]) => (
-              <option key={c} value={c}>
-                {n}
-              </option>
-            ))}
-          </select>
-          {!ready && <Btn icon="sparkles" iconSize={16} label={t("appearance.generate")} loading={generating} onClick={generate} />}
-        </div>
-        <small className="field-hint">{hint}</small>
+        <LanguagePicker />
       </section>
     </>
   );
@@ -541,7 +505,16 @@ function About() {
   );
 }
 
-const BODY = { appearance: Appearance, providers: Providers, features: Features, reading: Reading, storage: Storage, desktop: Desktop, privacy: PrivacySection, about: About };
+function SearchSection() {
+  const [, update] = useDraft();
+  return (
+    <section className="group">
+      <SearchSettings update={update} />
+    </section>
+  );
+}
+
+const BODY = { appearance: Appearance, providers: Providers, features: Features, reading: Reading, search: SearchSection, storage: Storage, desktop: Desktop, privacy: PrivacySection, about: About };
 
 export function Settings() {
   const open = useStore((s) => s.settingsOpen);

@@ -11,7 +11,9 @@ export function md(text = "") {
     esc(s)
       .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<em>$2</em>")
-      .replace(/`(.+?)`/g, "<code>$1</code>");
+      .replace(/`(.+?)`/g, "<code>$1</code>")
+      // [S2]: a numbered source an AI answer cites (search/index.js retrieve)
+      .replace(/\[S(\d{1,2})\]/g, '<button type="button" class="cite" data-cite="$1">$1</button>');
   const out = [];
   let list = null;
   const close = () => list && (out.push(`</${list}>`), (list = null));

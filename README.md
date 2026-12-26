@@ -39,11 +39,13 @@ Make folders inside any section and move items with drag and drop (desktop) or t
   **Settings → Storage & data** shows usage, can ask the browser to keep the data persistent, and offers **Export backup / Import backup** (API keys are never included) plus **Delete all local data**.
 - **Connect Google Drive or GitHub** (Settings → Storage & data) by signing in. No keys to copy:
   - **Google Drive**: *Sign in with Google*. ReadCraft makes a `readcraft` folder in your Drive and keeps the tree above in it, so you can browse it in Drive too. It asks only for the `drive.file` permission: it sees that folder and files you pick, never the rest of your Drive. **Add → Drive → Choose from Google Drive** picks PDFs from anywhere in your Drive (Google copies them into the library, nothing is uploaded from your device). **Change location** moves the folder.
-  - **GitHub**: *Sign in with GitHub*, then pick a repository or let ReadCraft create a private one. The tree goes in a folder of the repo (`readcraft/` by default) and each save is one commit. Without the sign-in helper, the same dialog walks you through a pre-filled fine-grained token instead.
+  - **GitHub**: in the desktop app, *Sign in with GitHub* shows a short code to enter on github.com (device flow); on the website, the dialog walks you through a pre-filled fine-grained access token, because GitHub's sign-in can't finish in a web page without a server. Then pick a repository or let ReadCraft create a private one. The tree goes in a folder of the repo (`readcraft/` by default) and each save is one commit.
 - Once connected, every change (a new book, a note, a summary, a translation, a story, a new folder, a move) is saved to its folder **automatically** a few seconds later. Moves are moves (the PDF isn't uploaded again) and deletes go to Drive's trash or a commit. The top bar shows the state: *Saving…*, *Saved*, or *Sign in again*.
 - On another device, connect the same account and location: the folders, books, notes, translations and stories come back, and PDFs download when you open them. Folders and PDFs you add directly in the repo (or in ReadCraft's Drive folder) show up too.
 
-Setting up sign-in for your own copy of ReadCraft (Google Cloud client, GitHub App, the small token helper) is in [`docs/storage.md`](docs/storage.md).
+Search and ask across every book and note (words always; meaning with Sarvam's EmbeddingGemma 2, opt-in per book), with answers that cite their pages: [`docs/search.md`](docs/search.md).
+
+Setting up the sign-in credentials (Google Cloud project and clients, GitHub App) step by step: [`docs/sign-in-setup.md`](docs/sign-in-setup.md). How connecting and syncing work: [`docs/storage.md`](docs/storage.md). There is no server: users sign in on Google's and GitHub's own screens and everything stays on their device or in their own Drive or repository.
 
 ## Providers are swappable
 
@@ -77,7 +79,7 @@ Non-secret defaults can be set at build time with `VITE_*` variables (see `.env.
 - **Phones held sideways** get their own layout: the page keeps the full width and the tools slide in from the right.
 - **First-run setup** walks you through the app language, an AI provider (Sarvam, or any OpenAI-compatible service such as OpenRouter, plus optional Hugging Face for story pictures) and where to keep the library (this device, Google Drive or GitHub). Every step can be skipped, and you can run it again from Settings → About.
 - **One neutral look**, black on white or white on black, **light by default**, with dark or follow-the-system mode in Settings → Appearance or from the top bar. There are no colour themes to pick.
-- **Interface language**: English and Hindi are built in. Any other Indian language can be generated once with your AI provider (**Settings → Appearance → Generate with AI**) and is then saved on the device. Urdu, Kashmiri and Sindhi switch the layout to right-to-left.
+- **Interface language**: all 22 Indian languages and about 30 world languages (Chinese, Spanish, Arabic, French, Portuguese, Russian, Japanese, German and more), chosen in setup or **Settings → Appearance**. English and Hindi are built in; any other language is translated once and kept on the device: by the browser itself where it can (Chrome's on-device translator, free and private), otherwise with your AI model. Phrases added in later versions are translated the next time the language is chosen. Urdu, Kashmiri, Sindhi, Arabic, Persian and Hebrew switch the layout to right-to-left.
 - **Phones and tablets**: on phones and portrait tablets the page fills the screen and the tools open as a bottom sheet from a labelled tab bar (drag the sheet down to close, up to expand). Selecting text with a long-press brings up the action bar. Dialogs and menus open as bottom sheets, and the library has a section switcher in place of the sidebar.
 - Motion respects the system's *reduce motion* setting.
 
@@ -128,7 +130,7 @@ The workflow also tries to turn Pages on itself; if the first run fails at *conf
 with "Not Found", Pages is still off: do the setup above and re-run.
 The site is then served at `https://<owner>.github.io/ReadCraft/`, with the app at `/ReadCraft/app/`. This repo's copy is live at <https://arjunwadkarajay.github.io/ReadCraft/>.
 
-Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, sign-in, sync engine, `remote/` Drive and GitHub, backups), `workers/` (GitHub sign-in helper), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).
+Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, sign-in, sync engine, `remote/` Drive and GitHub, backups), `src/search/` (search: words, embeddings, retrieval for answers), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).
 
 ## Third-party code
 

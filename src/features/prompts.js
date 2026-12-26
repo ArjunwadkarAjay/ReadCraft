@@ -62,17 +62,34 @@ export function talkMessages({ message, passages, knowledge, history, lang, book
   ];
 }
 
-export function askMessages({ question, pageText, knowledge, history, lang, bookTitle, page }) {
+const CITE =
+  "The sources are numbered [S1], [S2]…; cite the ones you use right after the sentence, like [S2] or [S1][S3]. Use only these sources and the conversation. " +
+  "If they don't contain the answer, say so plainly, then you may add what you know in general, clearly marked as not from the book.";
+
+// Ask about the open book: passages found across the whole book and the
+// reader's notes (search/index.js), plus the page they're on.
+export function askMessages({ question, context, history, lang, bookTitle, page }) {
+  return [
+    {
+      role: "system",
+      content: `You are a reading companion for "${bookTitle}". The reader is on page ${page}. Answer in ${langName(lang)}, concisely, grounded in the sources below: passages of the book and the reader's saved notes. ${CITE}`,
+    },
+    ...history,
+    { role: "user", content: `Sources:\n${context || "(nothing found)"}\n\nQuestion: ${question}` },
+  ];
+}
+
+// Ask the whole library: passages and notes from any of the reader's books.
+export function libraryMessages({ question, context, history, lang, books }) {
   return [
     {
       role: "system",
       content:
-        `You are a reading companion for "${bookTitle}". The reader is on page ${page}. Answer in ${langName(lang)}, concisely, grounded in the page text and the reader's saved notes. ` +
-        `If the answer is not in them, say so and then answer from general knowledge, marked as such.`,
+        `You answer questions about the reader's own library of ${books} book(s) and their notes. Answer in ${langName(lang)}, concisely. ` +
+        `Name the book when it helps (several books may be in the sources). ${CITE}`,
     },
-    { role: "user", content: `Current page text:\n${pageText.slice(0, 6000)}\n\nReader's notes:\n${knowledge.slice(0, 3000) || "(none)"}` },
     ...history,
-    { role: "user", content: question },
+    { role: "user", content: `Sources:\n${context || "(nothing found)"}\n\nQuestion: ${question}` },
   ];
 }
 

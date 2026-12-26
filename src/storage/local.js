@@ -60,7 +60,8 @@ export const local = {
     const files = {};
     for (const k of fileKeys) files[k] = bytesToBase64(await backend.get("files", k));
     const meta = {};
-    for (const k of metaKeys) meta[k] = await backend.get("meta", k);
+    // Search text and vectors are rebuilt from the books, so they stay out of backups.
+    for (const k of metaKeys) if (!/^(text|vec)-/.test(k)) meta[k] = await backend.get("meta", k);
     return { format: "readcraft.backup.v1", exportedAt: new Date().toISOString(), books, files, meta, settings };
   },
 

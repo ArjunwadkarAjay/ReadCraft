@@ -3,7 +3,7 @@
 // can be run again from Settings → About.
 import { useEffect, useState } from "react";
 import { getSettings, saveSettings } from "../config.js";
-import { currentLocale, setLocale, t } from "../i18n/index.js";
+import { t } from "../i18n/index.js";
 import { isDesktop } from "../platform.js";
 import * as C from "./connect.js";
 import { GitHubDialog } from "./Connect.jsx";
@@ -13,6 +13,7 @@ import { app, busy, useStore } from "./store.js";
 import { openAdd } from "./actions.js";
 import { Btn, Field, Icon } from "./ui.jsx";
 import { ProtectForm } from "./Vault.jsx";
+import { LanguagePicker } from "./LanguagePicker.jsx";
 import { isProtected } from "../storage/vault.js";
 
 const STEPS = ["welcome", "ai", "storage", "protect", "done"];
@@ -83,12 +84,6 @@ function KeyField({ value, onChange, label, keyUrl, keyHost }) {
 }
 
 function Welcome() {
-  const [lang, setLang] = useState(currentLocale());
-  const pick = async (code) => {
-    setLang(code);
-    update((n) => (n.appearance.uiLang = code));
-    await setLocale(code);
-  };
   return (
     <div className="ob-pane">
       <span className="ob-hero">
@@ -103,23 +98,17 @@ function Welcome() {
       </ul>
       <div className="ob-lang">
         <span className="field-label">{t("ob.welcome.lang")}</span>
-        <div className="seg" role="group" aria-label={t("ob.welcome.lang")}>
-          {[["en", "English"], ["hi", "हिन्दी"]].map(([c, name]) => (
-            <button key={c} type="button" className={lang === c ? "active" : ""} aria-pressed={lang === c} onClick={() => pick(c)}>
-              {name}
-            </button>
-          ))}
-        </div>
+        <LanguagePicker id="ob-lang" />
       </div>
     </div>
   );
 }
 
-function AiStep() {
+export function AiStep({ connect = false }) {
   const s = useSettings();
   const route = s.routing.chat.connection;
   const current = s.connections.find((c) => c.id === route);
-  const [pick, setPick] = useState(route === null ? "later" : current?.type === "openai-compatible" ? "openai" : "sarvam");
+  const [pick, setPick] = useState(route === null && !connect ? "later" : current?.type === "openai-compatible" ? "openai" : "sarvam");
   const sarvam = s.connections.find((c) => c.type === "sarvam");
   const openai = s.connections.find((c) => c.type === "openai-compatible");
   const hf = s.connections.find((c) => c.type === "huggingface");
@@ -149,11 +138,15 @@ function AiStep() {
     });
   const setBase = (baseUrl) => update((n) => (conn(n, "openai-compatible").baseUrl = baseUrl.trim()));
   const pictures = Boolean(s.routing.image.connection);
+  // In the Connect AI dialog nothing is chosen yet: start on Sarvam.
+  useEffect(() => {
+    if (connect && !current) choose("sarvam");
+  }, []);
 
   return (
     <div className="ob-pane">
-      <h2 id="ob-title">{t("ob.ai.title")}</h2>
-      <p className="ob-lead">{t("ob.ai.lead")}</p>
+      {!connect && <h2 id="ob-title">{t("ob.ai.title")}</h2>}
+      {!connect && <p className="ob-lead">{t("ob.ai.lead")}</p>}
       <div className="ob-choices">
         <Choice id="ob-ai-sarvam" on={pick === "sarvam"} icon="sparkles" title="Sarvam AI" badge={t("ob.recommended")} sub={t("ob.ai.sarvam")} onPick={() => choose("sarvam")}>
           <KeyField label={t("ob.ai.sarvamKey")} value={sarvam?.apiKey || ""} onChange={(v) => setKey("sarvam", v)} {...AI.sarvam} />
@@ -164,9 +157,9 @@ function AiStep() {
             <input defaultValue={openai?.baseUrl || "https://openrouter.ai/api/v1"} spellCheck={false} onBlur={(e) => setBase(e.target.value)} />
           </Field>
         </Choice>
-        <Choice id="ob-ai-later" on={pick === "later"} icon="clock" title={t("ob.later")} sub={t("ob.ai.later")} onPick={() => setPick("later")} />
+        {!connect && <Choice id="ob-ai-later" on={pick === "later"} icon="clock" title={t("ob.later")} sub={t("ob.ai.later")} onPick={() => setPick("later")} />}
       </div>
-      {pick !== "later" && (
+      {pick !== "later" && !connect && (
         <details className="ob-extra" open={pictures}>
           <summary>
             <Icon name="image" size={16} /> {t("ob.ai.pictures")}

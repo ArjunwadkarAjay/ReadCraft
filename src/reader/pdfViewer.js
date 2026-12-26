@@ -80,10 +80,12 @@ export class PdfViewer {
       for (const e of entries) if (e.isIntersecting) this.renderPage(Number(e.target.dataset.page));
     }, { root: container, rootMargin: "600px 0px" });
 
-    this.pageObserver = new IntersectionObserver((entries) => {
-      const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-      if (visible) {
-        const n = Number(visible.target.dataset.page);
+    // The current page is the one at the reading line, a third of the way down
+    // the reader. (Taking the most visible of the pages that just changed went
+    // back a page after a jump: the one before was often the only change.)
+    this.pageObserver = new IntersectionObserver(() => {
+      const n = this.pageAtView();
+      if (n) {
         if (n !== this.currentPage) {
           this.currentPage = n;
           this.onPageChange?.(n, this.pdf.numPages);
@@ -485,11 +487,32 @@ export class PdfViewer {
     this.onScaleChange?.(scale, this.fitWidth && this.fitMode);
   }
 
+  pageAtView() {
+    const c = this.container.getBoundingClientRect();
+    const line = c.top + Math.min(c.height / 3, 160);
+    let best = null;
+    for (const slot of Object.values(this.pages || {})) {
+      const r = slot.el.getBoundingClientRect();
+      if (r.top <= line && r.bottom > line) return Number(slot.el.dataset.page);
+      // between two pages (in the gap): the next one down
+      if (r.top > line && (!best || r.top < best.top)) best = { top: r.top, n: Number(slot.el.dataset.page) };
+    }
+    return best?.n ?? null;
+  }
+
   goTo(n) {
     const target = Math.min(Math.max(1, n), this.numPages);
     const slot = this.pages[target];
     if (!slot) return;
-    slot.el.scrollIntoView({ block: "start" });
+    // Scroll only the reader: scrollIntoView would also scroll the page behind
+    // the app on phones, pushing the top bar off the screen.
+    // Instant: with smooth scrolling the page tracker would see the pages in
+    // between and a quick second press would start from the wrong one.
+    const c = this.container;
+    const prev = c.style.scrollBehavior;
+    c.style.scrollBehavior = "auto";
+    c.scrollTop = slot.el.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop - parseFloat(getComputedStyle(c).paddingTop || 0) / 2;
+    c.style.scrollBehavior = prev;
     // Report the new page now; the observer would only catch up after the scroll.
     if (target !== this.currentPage) {
       this.currentPage = target;

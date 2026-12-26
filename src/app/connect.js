@@ -59,8 +59,7 @@ export async function addFromDrive(folderId) {
 // ---------- GitHub ----------
 // Signs in; returns the account. The repository is chosen next (chooseRepo).
 export async function signInGitHub(method, { onCode, token } = {}) {
-  if (method === "oauth") await auth.githubSignInWeb();
-  else if (method === "device") await auth.githubSignInDevice(onCode);
+  if (method === "device") await auth.githubSignInDevice(onCode);
   else {
     const user = await githubUser(token.trim()).catch(() => {
       throw new Error(t("conn.badToken"));

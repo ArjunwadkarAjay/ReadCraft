@@ -1,7 +1,7 @@
 // App logic. Components call these; WebMCP tools call the same functions, so an
 // agent drives exactly what a person can do in the UI.
 import { getSettings, saveSettings, settingsWithoutSecrets } from "../config.js";
-import { ai, isConfigured, playback } from "../providers/index.js";
+import { ai, isConfigured, isReady, playback } from "../providers/index.js";
 import { PdfViewer } from "../reader/pdfViewer.js";
 import { detectFormat, isBookFile, bookName, BOOK_RE } from "../formats/index.js";
 import { local, newBook, hashBytes } from "../storage/local.js";
@@ -9,11 +9,13 @@ import { isProtected } from "../storage/vault.js";
 import { forgetThumb } from "../features/thumbs.js";
 import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
-import { askMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
-import { knowledgeAsText, makeNote, download } from "../features/knowledge.js";
+import { askMessages, libraryMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
+import { makeNote, download } from "../features/knowledge.js";
+import * as search from "../search/index.js";
+import { embedder } from "../search/embed.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
-import { app, dismissToast, toast } from "./store.js";
+import { app, confirmAsk, dismissToast, toast } from "./store.js";
 import { LANDSCAPE_PHONE, PHONE } from "./hooks.js";
 
 export const STORY_STYLES = [
@@ -92,6 +94,8 @@ export function attachViewer(el) {
     },
   });
   viewer.setAnnotationsVisible(S().annotsOn);
+  // Search reads the open book's text from the viewer instead of the file again.
+  search.configure({ live: (id) => (S().book?.id === id && viewer?.numPages ? viewer : null) });
   // A card opened from an icon belongs to that spot on the page: close it on scroll.
   el.addEventListener("scroll", () => S().annot && app.set({ annot: null }), { passive: true });
   return viewer;
@@ -290,6 +294,7 @@ export async function deleteItem(item) {
   if (item.kind === "book") {
     await local.deleteBook(id);
     forgetThumb(id);
+    search.forgetBook(id);
     delete library.placements[`book:${id}`];
     await library.save();
     if (S().book?.id === id) closeBook();
@@ -319,6 +324,11 @@ export function goTo(n) {
   viewer.goTo(n);
   requestAnimationFrame(() => requestAnimationFrame(() => viewer.goTo(n)));
 }
+// Next or previous page, counted from the page the reader is on now (not the
+// last rendered number, so quick presses each move a page).
+export function stepPage(d) {
+  if (viewer) goTo(viewer.currentPage + d);
+}
 // A number, or "fit" to fit the page width to the reader.
 export function setZoom(z) {
   viewer?.setScale(z);
@@ -344,8 +354,21 @@ export function toggleTheme() {
 
 export const openSettings = (section) => app.set({ settingsOpen: true, ...(section ? { settingsSection: section } : {}) });
 
+// ---------- AI not connected ----------
+// An AI action used before any AI is connected opens the "Connect AI" dialog
+// (ConnectAi.jsx) and runs once a provider is ready.
+// Returns true when the action can go ahead now.
+export function needAi(capabilities, retry) {
+  const missing = [].concat(capabilities).filter((c) => !isReady(c));
+  if (!missing.length) return true;
+  app.set({ connectAi: { capability: missing[0], retry } });
+  return false;
+}
+export const connectAi = () => app.set({ connectAi: { capability: "chat" } });
+
 // ---------- Explain ----------
 export async function runExplain(quote, page = viewer.currentPage, rects = []) {
+  if (!needAi("chat", () => runExplain(quote, page, rects))) return;
   quote = quote || "";
   app.set({ explain: { quote, loading: true, page, rects, n: Date.now() } });
   try {
@@ -370,6 +393,7 @@ export async function runTranslate(text, page = viewer.currentPage, rects = []) 
       return cached.text;
     }
   }
+  if (!needAi("translate", () => runTranslate(text, page, rects))) return;
   app.set({ translation: { quote, loading: true, page, lang: target, rects, n: Date.now() } });
   try {
     const input = text || (await viewer.getPageText(page));
@@ -401,6 +425,9 @@ export function stopListening() {
 }
 
 export async function runListen(text, { continuePages = prefs().autoContinue, lang = prefs().targetLang, page = viewer.currentPage } = {}) {
+  const source0 = prefs().sourceLang === "auto" ? "en-IN" : prefs().sourceLang;
+  const translates = text == null && lang !== source0 && !S().book?.translations.some((x) => x.page === page && x.lang === lang);
+  if (!needAi(translates ? ["tts", "translate"] : "tts", () => runListen(text, { continuePages, lang, page }))) return;
   stopListening();
   showTab("listen");
   app.set({ listening: true, listenError: "", listenParts: [], listenIndex: -1 });
@@ -449,29 +476,12 @@ export function clearChat(which) {
 }
 
 // ---------- Talk to the book ----------
-// Pages most related to what the reader said (plain word overlap), plus the
-// page they're on. Page text is read once and cached by the viewer.
-async function pagesFor(message, page) {
-  const words = [...new Set(message.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])];
-  const n = viewer.numPages;
-  const scored = [];
-  for (let p = 1; p <= n; p++) {
-    const text = await viewer.getPageText(p).catch(() => "");
-    const low = text.toLowerCase();
-    let score = p === page ? 2 : Math.abs(p - page) === 1 ? 0.5 : 0;
-    for (const w of words) if (low.includes(w)) score += 1 + Math.min(3, low.split(w).length - 2) * 0.3;
-    if (text) scored.push({ p, text, score });
-  }
-  scored.sort((a, b) => b.score - a.score);
-  let budget = 7000;
-  const out = [];
-  for (const s of scored.slice(0, 4)) {
-    if (budget <= 0) break;
-    const part = s.text.slice(0, Math.min(budget, 2500));
-    budget -= part.length;
-    out.push({ p: s.p, part });
-  }
-  return out.sort((a, b) => a.p - b.p).map((x) => `[Page ${x.p}]\n${x.part}`).join("\n\n");
+// Passages from anywhere in the book that match what the reader said (words
+// and, when the book is indexed, meaning), plus the page they're on.
+async function bookSources(message, page, opts = {}) {
+  const book = S().book;
+  const here = await search.pageSource(book, page).catch(() => null);
+  return search.retrieve(message, { books: [book.id], keep: here ? [here] : [], ...opts });
 }
 
 export async function talkToBook(message, { lang = prefs().targetLang } = {}) {
@@ -485,11 +495,10 @@ export async function talkToBook(message, { lang = prefs().targetLang } = {}) {
   const replace = (msg) => app.set((s) => ({ talk: [...s.talk.slice(0, -1), msg] }));
   try {
     const page = viewer.currentPage;
-    const passages = await pagesFor(m, page);
-    const text = stripThinkingTags(
-      await ai.chat(talkMessages({ message: m, passages, knowledge: knowledgeAsText(S().book, { max: 1500 }), history, lang, bookTitle: title(), page, numPages: viewer.numPages })),
-    );
-    replace({ role: "book", text, page, question: m, lang, at: Date.now() });
+    const { sources } = await bookSources(m, page, { limit: 5, budget: 7000 });
+    const passages = sources.map((x) => `[${x.type === "note" ? `Reader's ${x.kind || "note"} on page ${x.page}` : `Page ${x.page}`}]\n${x.text}`).join("\n\n");
+    const text = stripThinkingTags(await ai.chat(talkMessages({ message: m, passages, knowledge: "", history, lang, bookTitle: title(), page, numPages: viewer.numPages })));
+    replace({ role: "book", text, page, question: m, lang, at: Date.now(), sources: sources.map(({ text, ...x }) => x) });
     keepChats();
     return text;
   } catch (e) {
@@ -504,20 +513,110 @@ export const openTalk = () => app.set({ talkOpen: true, toolbar: null });
 export async function askQuestion(question) {
   const q = question.trim();
   if (!q || !S().book) return;
+  if (!needAi("chat", () => askQuestion(question))) return;
   const history = S().chat.filter((m) => !m.pending && !m.error).slice(-6).map(({ role, content }) => ({ role, content }));
   app.set((s) => ({ chat: [...s.chat, { role: "user", content: q }, { role: "assistant", pending: true }] }));
   const replace = (msg) => app.set((s) => ({ chat: [...s.chat.slice(0, -1), msg] }));
   try {
-    const answer = await ai.chat(
-      askMessages({ question: q, pageText: await viewer.getPageText(viewer.currentPage), knowledge: knowledgeAsText(S().book, { max: 3000 }), history, lang: prefs().targetLang, bookTitle: title(), page: viewer.currentPage }),
-    );
-    replace({ role: "assistant", content: answer, question: q, page: viewer.currentPage });
+    const page = viewer.currentPage;
+    const { context, sources } = await bookSources(q, page);
+    const answer = await ai.chat(askMessages({ question: q, context, history, lang: prefs().targetLang, bookTitle: title(), page }));
+    replace({ role: "assistant", content: answer, question: q, page, sources: sources.map(({ text, ...x }) => x) });
     keepChats();
     return answer;
   } catch (e) {
     replace({ role: "assistant", error: e.message });
     throw e;
   }
+}
+
+// ---------- Search and ask across the library ----------
+export const searchLibrary = (query, opts) => search.search(query, opts);
+
+// Open a search hit or a cited source: its book, at its page.
+export async function openSource(src) {
+  if (S().book?.id !== src.bookId) await openBookById(src.bookId);
+  else showView("reader");
+  setTimeout(() => goTo(src.page), S().book?.id === src.bookId ? 80 : 0);
+  if (src.type === "note") showTab("knowledge");
+}
+
+let libChatLoaded = false;
+export async function loadLibraryChat() {
+  if (libChatLoaded) return;
+  libChatLoaded = true;
+  const kept = await local.getMeta("library-chat").catch(() => null);
+  if (Array.isArray(kept) && !S().libChat.length) app.set({ libChat: kept });
+}
+const keepLibraryChat = () => local.putMeta("library-chat", S().libChat.filter((m) => !m.pending && !m.error).slice(-40), { quiet: true }).catch(() => {});
+
+export async function askLibrary(question) {
+  const q = question.trim();
+  if (!q) return;
+  if (!needAi("chat", () => askLibrary(question))) return;
+  const history = S()
+    .libChat.filter((m) => !m.pending && !m.error)
+    .slice(-6)
+    .map(({ role, content }) => ({ role, content }));
+  app.set((s) => ({ libChat: [...s.libChat, { role: "user", content: q }, { role: "assistant", pending: true }] }));
+  const replace = (msg) => app.set((s) => ({ libChat: [...s.libChat.slice(0, -1), msg] }));
+  try {
+    await persistNow();
+    const { context, sources, info } = await search.retrieve(q, { limit: 10, budget: 9000 });
+    const answer = await ai.chat(libraryMessages({ question: q, context, history, lang: prefs().targetLang, books: info.books }));
+    replace({ role: "assistant", content: answer, question: q, sources: sources.map(({ text, ...x }) => x) });
+    keepLibraryChat();
+    return answer;
+  } catch (e) {
+    replace({ role: "assistant", error: e.message });
+    throw e;
+  }
+}
+export function clearLibraryChat() {
+  app.set({ libChat: [] });
+  keepLibraryChat();
+}
+
+// Meaning search for some books: shows what it takes (requests, tokens, price
+// and where the text goes), asks, then embeds them one by one with progress (S().indexing).
+export async function indexForMeaning(ids) {
+  const emb = embedder();
+  if (!emb) {
+    openSettings("search");
+    return;
+  }
+  if (S().indexing) return toast(t("srch.busy"), "info");
+  const all = await local.listBooks();
+  const books = ids ? all.filter((b) => ids.includes(b.id)).map((b) => (S().book?.id === b.id ? S().book : b)) : all;
+  const ests = [];
+  for (const b of books) ests.push(await search.estimate(b));
+  const passages = ests.reduce((s, e) => s + e.passages, 0);
+  const missing = ests.filter((e) => e.missingFile).length;
+  const tokens = ests.reduce((s, e) => s + e.tokens, 0);
+  const message =
+    t("srch.costService", { n: passages, books: books.length, requests: ests.reduce((s, e) => s + e.requests, 0), tokens: tokens.toLocaleString(), service: emb.name, model: emb.model }) +
+    (emb.price ? ` ${t("srch.price", { price: emb.price })}` : "");
+  const ok = await confirmAsk({ title: t("srch.indexTitle"), message: missing ? `${message}\n\n${t("srch.missing", { n: missing })}` : message, ok: t("srch.indexGo") });
+  if (!ok) return;
+  const ctl = new AbortController();
+  let done = 0;
+  try {
+    for (const [i, b] of books.entries()) {
+      if (ctl.signal.aborted || ests[i].missingFile) continue;
+      app.set({ indexing: { title: b.title, i: i + 1, n: books.length, done: 0, total: ests[i].passages, stop: () => ctl.abort() } });
+      await search.indexMeaning(b, { signal: ctl.signal, onProgress: (d, total) => app.set((s) => ({ indexing: s.indexing && { ...s.indexing, done: d, total } })) });
+      done++;
+    }
+    if (!ctl.signal.aborted) toast(t("srch.indexed", { n: done }), "success");
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    app.set({ indexing: null, searchRev: S().searchRev + 1 });
+  }
+}
+export async function stopMeaning(id) {
+  await search.forgetMeaning(id);
+  app.set({ searchRev: S().searchRev + 1 });
 }
 
 // ---------- Knowledge ----------
@@ -549,6 +648,7 @@ export function setAnnotationsOn(on) {
 // ---------- Rewrite ----------
 // Rewrites a selected passage and shows the result over it on the page.
 export async function runRewrite({ text, page, rects }, style, instruction = "") {
+  if (!needAi("chat", () => runRewrite({ text, page, rects }, style, instruction))) return;
   const pending = { id: `pending-${Date.now()}`, page, rects, kind: "rewrite", overlay: true, pending: true, quote: text };
   if (!S().annotsOn) setAnnotationsOn(true);
   app.set((s) => ({ pendingNotes: [...s.pendingNotes, pending] }));
@@ -604,6 +704,7 @@ export async function summarize(from, to) {
 
 // ---------- Story ----------
 export async function runStory(text, from, to) {
+  if (!needAi("chat", () => runStory(text, from, to))) return;
   app.set({ storyStatus: "writing", story: null });
   try {
     const source = text || (await viewer.getRangeText(from, to));

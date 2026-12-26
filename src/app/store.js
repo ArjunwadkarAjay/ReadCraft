@@ -40,12 +40,18 @@ export const app = createStore({
   pendingNotes: [], // rewrites being written: shown on the page, not saved yet
   draw: null, // { tool: "pen"|"marker"|"text"|"eraser", color, width, size } while drawing on pages
   canUndo: false,
+  connectAi: null, // { capability, retry? } the "Connect AI" dialog
   vault: null, // { mode: "setup"|"change"|"remove", reason? } the passphrase dialog
   explain: null, // { quote, loading, text, error, page, n }
   translation: null, // { quote, loading, text, error, page, lang, cached, n }
   chat: [], // [{ role, content, pending?, error? }]
   talk: [], // talk to the book: [{ role: "user"|"book", text, pending?, error?, page? }]
   talkOpen: false,
+  libChat: [], // ask the whole library: [{ role, content, sources?, pending?, error? }]
+  indexing: null, // meaning search being built: { title, i, n, done, total, download?, stop }
+  searchRev: 0,
+  hubTab: null, // "search" | "ask": the library's knowledge hub
+  hubQuery: "", // bump when a book's search index changes
   jobs: [], // work over many pages, see jobs.js
   jobsOpen: false,
   bookData: null, // export/import a book's data: { mode: "export" | "import", bookId } // the Jobs dialog: false | { view: "list" | "new" | "result", draft?, id? }

@@ -2,14 +2,15 @@
 //
 //   Google Drive  web      Google Identity Services token popup (drive.file scope)
 //                 desktop  system browser + loopback redirect, PKCE (electron/main.mjs)
-//   GitHub        web      GitHub App sign-in popup + PKCE; the code is exchanged by a
-//                          tiny token-exchange worker (workers/github-oauth), because
-//                          GitHub's token endpoint needs the app secret and has no CORS
-//                 web      without that worker: a guided, pre-filled fine-grained token
-//                 desktop  GitHub device flow (no secret needed)
+//   GitHub        desktop  GitHub App device flow: the user enters a short code on
+//                          github.com and approves there (no client secret needed)
+//                 web      a guided, pre-filled fine-grained access token: GitHub's
+//                          sign-in endpoints send no CORS headers, so a web page can't
+//                          finish any GitHub sign-in without a server, and there is none
 //
+// See docs/sign-in-setup.md for the credentials these need.
 // Web tokens: Google's lasts one hour and is kept for this tab only; GitHub's is
-// kept in this browser's settings. The desktop app keeps refresh tokens encrypted
+// kept in this browser's settings (encrypted when a passphrase is set). The desktop app keeps refresh tokens encrypted
 // by the OS (Electron safeStorage) in the main process and never shows them here.
 import { getSettings, oauthConfig, saveSettings } from "../config.js";
 import { host, isDesktop } from "../platform.js";
@@ -37,14 +38,6 @@ function loadScript(src) {
     s.addEventListener("error", () => reject(new Error(`Could not load ${new URL(src).host}. Check your connection or content blocker.`)));
     if (!existing) document.head.append(s);
   });
-}
-
-const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const random = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
-async function pkce() {
-  const verifier = random(48);
-  const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-  return { verifier, challenge };
 }
 
 // ===================== Google =====================
@@ -154,11 +147,10 @@ export async function pickFromDrive({ folders = false } = {}) {
 
 // ===================== GitHub =====================
 
-// Ways to connect here: "oauth" (sign-in popup), "device" (desktop), "token".
+// Ways to connect here: "device" (desktop sign-in with a code) or "token".
 export function githubMethods() {
   const c = oauthConfig();
-  if (isDesktop) return c.githubClientId && hostAuth() ? ["device", "token"] : ["token"];
-  return c.githubClientId && c.githubTokenExchangeUrl ? ["oauth", "token"] : ["token"];
+  return isDesktop && c.githubClientId && hostAuth() ? ["device", "token"] : ["token"];
 }
 
 // Pre-filled fine-grained token page: contents (files) and administration
@@ -186,36 +178,6 @@ function keepGitHub(r, method) {
   return r.access_token;
 }
 
-// Web: GitHub App sign-in in a popup. The app page receives the code (see
-// main.jsx) and posts it back here; the worker swaps it for a token.
-export async function githubSignInWeb() {
-  const c = oauthConfig();
-  const { verifier, challenge } = await pkce();
-  const state = random(16);
-  const redirect = `${location.origin}${location.pathname}`;
-  const url = `https://github.com/login/oauth/authorize?${new URLSearchParams({ client_id: c.githubClientId, redirect_uri: redirect, state, code_challenge: challenge, code_challenge_method: "S256" })}`;
-  const popup = window.open(url, "rc-github", "popup,width=620,height=760");
-  if (!popup) throw new Error("Allow pop-ups for this site to sign in with GitHub.");
-  const code = await new Promise((resolve, reject) => {
-    const done = (fn, v) => (clearInterval(timer), window.removeEventListener("message", onMsg), fn(v));
-    const onMsg = (e) => {
-      if (e.origin !== location.origin || e.data?.type !== "rc-oauth" || e.data.state !== state) return;
-      e.data.code ? done(resolve, e.data.code) : done(reject, new Error(e.data.error || "GitHub sign-in was cancelled."));
-    };
-    const timer = setInterval(() => popup.closed && done(reject, new Error("GitHub sign-in was closed before it finished.")), 500);
-    window.addEventListener("message", onMsg);
-  });
-  const r = await exchange({ code, code_verifier: verifier, redirect_uri: redirect });
-  return keepGitHub(r, "oauth");
-}
-
-async function exchange(body) {
-  const res = await fetch(oauthConfig().githubTokenExchangeUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const r = await res.json().catch(() => ({}));
-  if (!res.ok || r.error || !r.access_token) throw new Error(r.error_description || r.error || `Token exchange failed (${res.status})`);
-  return r;
-}
-
 // Desktop: device flow. onCode({ userCode, verificationUri }) shows the code.
 export async function githubSignInDevice(onCode) {
   const c = oauthConfig();
@@ -241,15 +203,7 @@ export async function githubToken() {
     if (!r?.accessToken) throw new NeedsSignIn("github");
     return r.accessToken;
   }
-  if (!g.token) throw new NeedsSignIn("github");
-  if (g.expiresAt && g.expiresAt - Date.now() < 5 * 60_000) {
-    if (!g.refreshToken || !oauthConfig().githubTokenExchangeUrl) throw new NeedsSignIn("github");
-    try {
-      return keepGitHub(await exchange({ grant_type: "refresh_token", refresh_token: g.refreshToken }), "oauth");
-    } catch {
-      throw new NeedsSignIn("github");
-    }
-  }
+  if (!g.token || (g.expiresAt && g.expiresAt < Date.now())) throw new NeedsSignIn("github");
   return g.token;
 }
 
@@ -262,13 +216,3 @@ export async function githubSignOut() {
 
 // Install page for the GitHub App (choose which repos ReadCraft can use).
 export const githubInstallUrl = () => (oauthConfig().githubAppSlug ? `https://github.com/apps/${oauthConfig().githubAppSlug}/installations/new` : "");
-
-// Popup side of githubSignInWeb: call before the app renders. Returns true if
-// this window was only the sign-in popup (and has handed the code back).
-export function handleOAuthRedirect() {
-  const p = new URLSearchParams(location.search);
-  if (!window.opener || !p.get("state") || !(p.get("code") || p.get("error"))) return false;
-  window.opener.postMessage({ type: "rc-oauth", state: p.get("state"), code: p.get("code"), error: p.get("error_description") || p.get("error") }, location.origin);
-  window.close();
-  return true;
-}

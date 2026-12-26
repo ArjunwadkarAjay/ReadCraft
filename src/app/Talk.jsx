@@ -2,11 +2,12 @@
 // own pages, in ink that appears on the paper and (optionally) out loud.
 import { useEffect, useRef, useState } from "react";
 import { getSettings } from "../config.js";
-import { ai, isConfigured } from "../providers/index.js";
+import { ai, isConfigured, isReady } from "../providers/index.js";
+import { useSettings } from "./hooks.js";
 import { listen, voiceInputAvailable } from "../features/voiceInput.js";
 import { t } from "../i18n/index.js";
 import { app, toast, useStore } from "./store.js";
-import { addNote, clearChat, openSettings, talkToBook } from "./actions.js";
+import { addNote, clearChat, connectAi, talkToBook } from "./actions.js";
 import { Modal } from "./Overlays.jsx";
 import { Icon, IconBtn, LangOptions } from "./ui.jsx";
 
@@ -28,6 +29,7 @@ function Ink({ text, animate }) {
 }
 
 export function TalkDialog() {
+  useSettings(); // "Connect AI" can finish while this is open
   const open = useStore((s) => s.talkOpen);
   const talk = useStore((s) => s.talk);
   const book = useStore((s) => s.book);
@@ -43,7 +45,7 @@ export function TalkDialog() {
     setPrefs(n);
     localStorage.setItem(prefKey, JSON.stringify(n));
   };
-  const ready = isConfigured("chat");
+  const ready = isReady("chat");
   const canSpeakIn = voiceInputAvailable(lang);
 
   const stopVoice = () => {
@@ -183,8 +185,8 @@ export function TalkDialog() {
       {!ready ? (
         <footer className="talk-foot">
           <p className="field-hint">{t("talk.needsAi")}</p>
-          <button type="button" className="btn primary" onClick={() => (close(), openSettings("providers"))}>
-            {t("err.openSettings")}
+          <button type="button" className="btn primary" id="talk-connect" onClick={connectAi}>
+            {t("cai.pill")}
           </button>
         </footer>
       ) : (

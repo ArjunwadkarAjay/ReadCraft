@@ -73,6 +73,9 @@ function defaults() {
       tts: { connection: pick(env.VITE_TTS_PROVIDER, "sarvam"), model: "bulbul:v3", voice: "shubh" },
       image: { connection: pick(env.VITE_IMAGE_PROVIDER, null), model: "" },
     },
+    // Search: words always; meaning (embeddings) is "off" or a connection id.
+    // Sarvam's EmbeddingGemma 2 by default; it runs once a Sarvam key is added.
+    search: { meaning: "sarvam", model: "" },
     fallbackChatModel: env.VITE_OPENAI_MODEL || "openai/gpt-4o-mini",
     reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true, pageText: "changed" },
     appearance: { mode: "light", uiLang: "en" },
@@ -87,7 +90,7 @@ function defaults() {
       github: { account: null, repo: "", branch: "main", folder: "readcraft", method: "", token: "" },
     },
     // Self-hosting overrides for the sign-in apps; empty means "use the build's value".
-    oauth: { googleClientId: "", googleApiKey: "", googleAppId: "", googleDesktopClientId: "", googleDesktopClientSecret: "", githubClientId: "", githubAppSlug: "", githubTokenExchangeUrl: "" },
+    oauth: { googleClientId: "", googleApiKey: "", googleAppId: "", googleDesktopClientId: "", googleDesktopClientSecret: "", githubClientId: "", githubAppSlug: "" },
   };
 }
 
@@ -141,7 +144,6 @@ const BUILD_OAUTH = {
   googleDesktopClientSecret: env.VITE_GOOGLE_DESKTOP_CLIENT_SECRET || "",
   githubClientId: env.VITE_GITHUB_CLIENT_ID || "",
   githubAppSlug: env.VITE_GITHUB_APP_SLUG || "",
-  githubTokenExchangeUrl: env.VITE_GITHUB_TOKEN_EXCHANGE_URL || "",
 };
 export function oauthConfig(s = settings) {
   const out = { ...BUILD_OAUTH };

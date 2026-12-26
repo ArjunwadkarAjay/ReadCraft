@@ -62,6 +62,7 @@
    ========================================================================== */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; }
+html { overflow: hidden; overscroll-behavior: none; }
 body { margin: 0; background: var(--bg); color: var(--ink); overflow: hidden; transition: background var(--med) var(--ease), color var(--med) var(--ease); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -203,7 +204,9 @@ button.chip:hover { border-color: var(--accent); color: var(--ink); }
 /* ==========================================================================
    App shell
    ========================================================================== */
-.app { height: 100%; height: 100dvh; display: grid; grid-template-rows: var(--top-h) 0 1fr; grid-template-columns: minmax(0, 1fr); overflow: clip; }
+/* Pinned to the visible screen: nothing can scroll the page behind it, and the
+   browser's own pinch zoom is off (the reader zooms itself, see pinchZoom.js). */
+.app { position: fixed; inset: 0; height: auto; touch-action: pan-x pan-y; display: grid; grid-template-rows: var(--top-h) 0 1fr; grid-template-columns: minmax(0, 1fr); overflow: clip; }
 .topbar { display: flex; align-items: center; gap: 6px; padding: 0 14px; background: var(--glass); backdrop-filter: saturate(1.6) blur(18px); border-bottom: 1px solid var(--line); z-index: 20; }
 .brand { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: -0.02em; font-size: 1.06rem; margin-right: 14px; }
 .brand .logo { width: 32px; height: 32px; display: grid; place-items: center; border-radius: calc(var(--r-btn) * 0.8); background: var(--grad); color: var(--accent-ink); box-shadow: 0 6px 16px -6px var(--accent); }
@@ -692,6 +695,8 @@ body.file-drag .drop-overlay > div { transform: none; }
   :root { --panel-w: 340px; }
   .library-view { grid-template-columns: 210px 1fr; }
   .storage-pill { display: none; }
+  .storage-pill.ai-pill { display: inline-flex; padding: 6px 9px; }
+  .ai-pill span { display: none; }
 }
 
 /* ==========================================================================
@@ -984,7 +989,7 @@ pre.code { font-family: var(--mono); font-size: 0.85rem; background: var(--surfa
 .account .avatar { color: var(--bg); }
 
 /* ---------- first-run setup ---------- */
-dialog.modal.ob { width: min(560px, calc(100vw - 32px)); display: flex; flex-direction: column; overflow: hidden; }
+dialog.modal.ob { width: min(560px, calc(100vw - 32px)); flex-direction: column; overflow: hidden; }
 dialog.modal.ob[open] { display: flex; }
 .ob-top { display: flex; align-items: center; gap: 12px; padding: 16px 16px 0 24px; }
 .ob-steps { flex: 1; display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
@@ -1301,9 +1306,12 @@ dialog.modal.jobs-dialog[open] { display: flex; }
   .panel-prefs { gap: 4px; }
 }
 
-/* Ask: the messages scroll on their own; the input box sits below them, never over them. */
-.panel-body:has(> .chat-tab) { overflow: hidden; display: flex; flex-direction: column; }
-.chat-tab { flex: 1; min-height: 0; height: auto; }
+/* Ask: the messages scroll on their own; the input box sits below them, never over them.
+   Only while Ask is the open tab (its section is always in the page, hidden otherwise):
+   every other tab scrolls the panel body. If the panel is too short even for the
+   messages' minimum height, the Ask tab itself scrolls. */
+.panel-body:has(> .chat-tab:not([hidden])) { overflow: hidden; display: flex; flex-direction: column; }
+.chat-tab { flex: 1; min-height: 0; height: auto; overflow-y: auto; overscroll-behavior: contain; }
 .chat-tab > :not(.chat-log) { flex: none; }
 .chat-log { min-height: 120px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 2px 6px 6px; scrollbar-gutter: stable; }
 .chat-tab .composer { position: static; margin: 0; }
@@ -1315,7 +1323,7 @@ dialog.modal.jobs-dialog[open] { display: flex; }
 .mark-text { position: absolute; font: 500 calc(var(--size) * var(--scale-factor, 1) * 1px) / 1.3 var(--font-sans, system-ui, sans-serif); white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 0.15em; min-width: 1ch; border-radius: 3px; pointer-events: none; }
 .mark-text.editing { outline: 2px dashed var(--accent); outline-offset: 2px; background: rgb(255 255 255 / 0.7); min-width: 5ch; pointer-events: auto; cursor: text; }
 .viewer.drawing .mark-layer { pointer-events: auto; touch-action: none; cursor: crosshair; }
-.viewer.tool-text .mark-layer { touch-action: pan-x pan-y pinch-zoom; cursor: text; }
+.viewer.tool-text .mark-layer { touch-action: pan-x pan-y; cursor: text; }
 .viewer.tool-text .mark-text { pointer-events: auto; cursor: text; }
 .viewer.tool-text .mark-text:hover { outline: 1px dashed var(--line-2); }
 .viewer.tool-eraser .mark-layer { cursor: cell; }
@@ -1429,3 +1437,81 @@ dialog.modal.jobs-dialog[open] { display: flex; }
 .desktop-tile .desktop-files .btn { text-decoration: none; }
 .desktop-tile .desktop-files svg { color: inherit; }
 .desktop-tile:hover { transform: none; }
+
+/* "Connect AI" */
+.ai-pill { border-color: color-mix(in oklab, var(--warn) 45%, var(--line-2)); color: var(--ink); }
+.ai-pill svg { color: var(--warn); }
+.connect-ai { width: min(560px, calc(100vw - 24px)); }
+.connect-ai .modal-body { padding: 4px 24px 8px; }
+.connect-ai .ob-pane { gap: 12px; }
+.connect-ai .modal-foot { flex-wrap: wrap; row-gap: 8px; }
+@media (max-width: 560px) {
+  .connect-ai .modal-foot { flex-direction: column-reverse; align-items: stretch; }
+  .connect-ai .modal-foot .spacer { display: none; }
+  .connect-ai #connect-ai-go { width: 100%; justify-content: center; }
+}
+
+/* ---------- Search and ask (src/app/Search.jsx) ---------- */
+.pre-line { white-space: pre-line; }
+button.link { background: none; border: 0; padding: 0; color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.hub { margin: 4px 0 22px; padding: 18px; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); box-shadow: var(--shadow-s); display: flex; flex-direction: column; gap: 12px; }
+.hub-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.hub-head > div:first-child { flex: 1; min-width: 220px; }
+.hub-head h2 { margin: 0 0 2px; font-size: 1.15rem; }
+.hub-head .seg button { display: inline-flex; align-items: center; gap: 6px; }
+.hub-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.search.big, .search.big:focus-within { width: 100%; }
+.search.big input { font-size: 1rem; padding: 11px 0 !important; }
+.hub-chat .chat-log { max-height: min(56vh, 560px); overflow-y: auto; }
+.hub-chat .composer { position: static; }
+.meaning-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 0.85rem; color: var(--muted); }
+.meaning-note.compact { font-size: 0.8rem; }
+.meaning-note svg { color: var(--accent); flex: none; }
+.srch-status { margin: 4px 2px; }
+.hits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hit { animation: fade-up var(--med) var(--ease) both; animation-delay: calc(var(--i) * 25ms); }
+.hit-btn { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); cursor: pointer; transition: border-color var(--fast), background var(--fast); }
+.hit-btn:hover { border-color: var(--accent); background: var(--accent-softer); }
+.hit-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hit-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; color: var(--muted); }
+.hit-book { color: var(--ink); font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.hit .tag { --k: var(--ink-2); }
+.hit .tag.soft { --k: var(--muted); }
+.hit .tag.meaning { --k: var(--accent); }
+.hit-text { font-size: 0.88rem; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.cite { all: unset; display: inline-grid; place-items: center; min-width: 1.35em; height: 1.35em; margin: 0 1px; padding: 0 3px; box-sizing: border-box; border-radius: 6px; font-size: 0.7em; font-weight: 700; vertical-align: 0.35em; line-height: 1; color: var(--accent-ink); background: var(--accent); cursor: pointer; }
+.cite:hover, .cite:focus-visible { outline: 2px solid var(--accent-soft); }
+.sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.source-chip { all: unset; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px 4px 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 0.78rem; cursor: pointer; box-sizing: border-box; }
+.source-chip:hover, .source-chip:focus-visible { border-color: var(--accent); }
+.source-chip b { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 0.7rem; }
+.source-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
+.source-chip small { color: var(--muted); }
+.inside-books { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
+.inside-books header { display: flex; align-items: baseline; gap: 12px; }
+.inside-books h3 { margin: 0; font-size: 0.95rem; }
+.kb-search { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.kb-search .search, .kb-search .search:focus-within { width: 100%; }
+.kb-withtext { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--muted); }
+.indexing-bar { position: fixed; z-index: 40; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; align-items: center; gap: 10px; width: min(440px, calc(100vw - 24px)); padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); box-shadow: var(--shadow-l); animation: fade-up var(--med) var(--ease) both; }
+.indexing-bar > svg { color: var(--accent); flex: none; }
+.indexing-bar > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.indexing-bar strong { font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.indexing-bar progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.choice-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.choice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-m); cursor: pointer; transition: border-color var(--fast), background var(--fast); }
+.choice.on { border-color: var(--accent); background: var(--accent-softer); }
+.choice input { margin-top: 3px; accent-color: var(--accent); }
+.choice span { display: flex; flex-direction: column; gap: 2px; }
+.choice small { color: var(--muted); line-height: 1.45; }
+@media (max-width: 760px) {
+  .hub { padding: 14px; border-radius: var(--r-m); }
+  .hub-head .seg span { display: inline; }
+  #lib-ask span { display: none; }
+}
+
+/* ---------- app language (LanguagePicker.jsx) ---------- */
+.lang-picker { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lang-picker select { width: 100%; }
+.lang-need { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface-2); }
+.lang-need .field-hint { flex: 1 1 220px; margin: 0; }

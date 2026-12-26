@@ -6,7 +6,7 @@ import { t } from "../i18n/index.js";
 import { app, ask, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { PHONE, useMedia, useSettings } from "./hooks.js";
 import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf } from "./actions.js";
-import { addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
+import { addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, stepPage, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
 import { REWRITE_STYLES } from "../features/prompts.js";
 import { Icon, IconBtn, Markdown, LangOptions } from "./ui.jsx";
 import { AskTab, ExplainTab, KnowledgeTab, ListenTab, StoryTab, TranslateTab } from "./Tabs.jsx";
@@ -31,12 +31,12 @@ function Dock() {
   const flow = useStore((s) => Boolean(s.book?.format && s.book.format !== "pdf"));
   return (
     <div className="dock glass" id="dock">
-      <IconBtn className="sm" id="prev" icon="chevronLeft" size={18} tip={t("tip.prev")} onClick={() => goTo(page - 1)} />
+      <IconBtn className="sm" id="prev" icon="chevronLeft" size={18} tip={t("tip.prev")} onClick={() => stepPage(-1)} />
       <span className="pageinfo">
         <input id="page-input" type="number" min="1" max={numPages} aria-label="Page" key={page} defaultValue={page} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} onBlur={(e) => Number(e.target.value) !== page && goTo(Number(e.target.value))} />
         <span id="page-count">/ {numPages}</span>
       </span>
-      <IconBtn className="sm" id="next" icon="chevronRight" size={18} tip={t("tip.next")} onClick={() => goTo(page + 1)} />
+      <IconBtn className="sm" id="next" icon="chevronRight" size={18} tip={t("tip.next")} onClick={() => stepPage(1)} />
       <span className="dock-sep" />
       <IconBtn className="sm" id="zoom-out" icon="minus" size={18} tip={t("tip.zoomOut")} onClick={() => setZoom(zoom / 1.2)} />
       <button
