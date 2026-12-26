@@ -43,6 +43,8 @@ Make folders inside any section and move items with drag and drop (desktop) or t
 - Once connected, every change (a new book, a note, a summary, a translation, a story, a new folder, a move) is saved to its folder **automatically** a few seconds later. Moves are moves (the PDF isn't uploaded again) and deletes go to Drive's trash or a commit. The top bar shows the state: *Saving…*, *Saved*, or *Sign in again*.
 - On another device, connect the same account and location: the folders, books, notes, translations and stories come back, and PDFs download when you open them. Folders and PDFs you add directly in the repo (or in ReadCraft's Drive folder) show up too.
 
+Search and ask across every book and note (words always; meaning with Sarvam's EmbeddingGemma 2, opt-in per book), with answers that cite their pages: [`docs/search.md`](docs/search.md).
+
 Setting up the sign-in credentials (Google Cloud project and clients, GitHub App) step by step: [`docs/sign-in-setup.md`](docs/sign-in-setup.md). How connecting and syncing work: [`docs/storage.md`](docs/storage.md). There is no server: users sign in on Google's and GitHub's own screens and everything stays on their device or in their own Drive or repository.
 
 ## Providers are swappable
@@ -128,7 +130,7 @@ The workflow also tries to turn Pages on itself; if the first run fails at *conf
 with "Not Found", Pages is still off: do the setup above and re-run.
 The site is then served at `https://<owner>.github.io/ReadCraft/`, with the app at `/ReadCraft/app/`. This repo's copy is live at <https://arjunwadkarajay.github.io/ReadCraft/>.
 
-Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, sign-in, sync engine, `remote/` Drive and GitHub, backups), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).
+Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, sign-in, sync engine, `remote/` Drive and GitHub, backups), `src/search/` (search: words, embeddings, retrieval for answers), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).
 
 ## Third-party code
 

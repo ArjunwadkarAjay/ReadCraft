@@ -73,6 +73,9 @@ function defaults() {
       tts: { connection: pick(env.VITE_TTS_PROVIDER, "sarvam"), model: "bulbul:v3", voice: "shubh" },
       image: { connection: pick(env.VITE_IMAGE_PROVIDER, null), model: "" },
     },
+    // Search: words always; meaning (embeddings) is "off" or a connection id.
+    // Sarvam's EmbeddingGemma 2 by default; it runs once a Sarvam key is added.
+    search: { meaning: "sarvam", model: "" },
     fallbackChatModel: env.VITE_OPENAI_MODEL || "openai/gpt-4o-mini",
     reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true, pageText: "changed" },
     appearance: { mode: "light", uiLang: "en" },

@@ -1,6 +1,7 @@
 // Settings: sectioned, changes apply immediately.
 //   Appearance · AI providers · Features · Reading · Storage & data · Desktop app · About
 import { useEffect, useState } from "react";
+import { SearchSettings } from "./Search.jsx";
 import { CAPABILITIES, CONNECTION_TYPES, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
 import { SARVAM_CHAT_MODELS, SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS, SARVAM_VOICES } from "../providers/sarvam.js";
 import { ai } from "../providers/index.js";
@@ -33,6 +34,7 @@ const SECTIONS = [
   ["providers", "key"],
   ["features", "zap"],
   ["reading", "book"],
+  ["search", "search"],
   ["storage", "database"],
   ["desktop", "laptop"],
   ["privacy", "lock"],
@@ -541,7 +543,16 @@ function About() {
   );
 }
 
-const BODY = { appearance: Appearance, providers: Providers, features: Features, reading: Reading, storage: Storage, desktop: Desktop, privacy: PrivacySection, about: About };
+function SearchSection() {
+  const [, update] = useDraft();
+  return (
+    <section className="group">
+      <SearchSettings update={update} />
+    </section>
+  );
+}
+
+const BODY = { appearance: Appearance, providers: Providers, features: Features, reading: Reading, search: SearchSection, storage: Storage, desktop: Desktop, privacy: PrivacySection, about: About };
 
 export function Settings() {
   const open = useStore((s) => s.settingsOpen);

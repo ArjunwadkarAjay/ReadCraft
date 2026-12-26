@@ -9,11 +9,13 @@ import { isProtected } from "../storage/vault.js";
 import { forgetThumb } from "../features/thumbs.js";
 import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
-import { askMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
-import { knowledgeAsText, makeNote, download } from "../features/knowledge.js";
+import { askMessages, libraryMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
+import { makeNote, download } from "../features/knowledge.js";
+import * as search from "../search/index.js";
+import { embedder } from "../search/embed.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
-import { app, dismissToast, toast } from "./store.js";
+import { app, confirmAsk, dismissToast, toast } from "./store.js";
 import { LANDSCAPE_PHONE, PHONE } from "./hooks.js";
 
 export const STORY_STYLES = [
@@ -92,6 +94,8 @@ export function attachViewer(el) {
     },
   });
   viewer.setAnnotationsVisible(S().annotsOn);
+  // Search reads the open book's text from the viewer instead of the file again.
+  search.configure({ live: (id) => (S().book?.id === id && viewer?.numPages ? viewer : null) });
   // A card opened from an icon belongs to that spot on the page: close it on scroll.
   el.addEventListener("scroll", () => S().annot && app.set({ annot: null }), { passive: true });
   return viewer;
@@ -290,6 +294,7 @@ export async function deleteItem(item) {
   if (item.kind === "book") {
     await local.deleteBook(id);
     forgetThumb(id);
+    search.forgetBook(id);
     delete library.placements[`book:${id}`];
     await library.save();
     if (S().book?.id === id) closeBook();
@@ -471,29 +476,12 @@ export function clearChat(which) {
 }
 
 // ---------- Talk to the book ----------
-// Pages most related to what the reader said (plain word overlap), plus the
-// page they're on. Page text is read once and cached by the viewer.
-async function pagesFor(message, page) {
-  const words = [...new Set(message.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])];
-  const n = viewer.numPages;
-  const scored = [];
-  for (let p = 1; p <= n; p++) {
-    const text = await viewer.getPageText(p).catch(() => "");
-    const low = text.toLowerCase();
-    let score = p === page ? 2 : Math.abs(p - page) === 1 ? 0.5 : 0;
-    for (const w of words) if (low.includes(w)) score += 1 + Math.min(3, low.split(w).length - 2) * 0.3;
-    if (text) scored.push({ p, text, score });
-  }
-  scored.sort((a, b) => b.score - a.score);
-  let budget = 7000;
-  const out = [];
-  for (const s of scored.slice(0, 4)) {
-    if (budget <= 0) break;
-    const part = s.text.slice(0, Math.min(budget, 2500));
-    budget -= part.length;
-    out.push({ p: s.p, part });
-  }
-  return out.sort((a, b) => a.p - b.p).map((x) => `[Page ${x.p}]\n${x.part}`).join("\n\n");
+// Passages from anywhere in the book that match what the reader said (words
+// and, when the book is indexed, meaning), plus the page they're on.
+async function bookSources(message, page, opts = {}) {
+  const book = S().book;
+  const here = await search.pageSource(book, page).catch(() => null);
+  return search.retrieve(message, { books: [book.id], keep: here ? [here] : [], ...opts });
 }
 
 export async function talkToBook(message, { lang = prefs().targetLang } = {}) {
@@ -507,11 +495,10 @@ export async function talkToBook(message, { lang = prefs().targetLang } = {}) {
   const replace = (msg) => app.set((s) => ({ talk: [...s.talk.slice(0, -1), msg] }));
   try {
     const page = viewer.currentPage;
-    const passages = await pagesFor(m, page);
-    const text = stripThinkingTags(
-      await ai.chat(talkMessages({ message: m, passages, knowledge: knowledgeAsText(S().book, { max: 1500 }), history, lang, bookTitle: title(), page, numPages: viewer.numPages })),
-    );
-    replace({ role: "book", text, page, question: m, lang, at: Date.now() });
+    const { sources } = await bookSources(m, page, { limit: 5, budget: 7000 });
+    const passages = sources.map((x) => `[${x.type === "note" ? `Reader's ${x.kind || "note"} on page ${x.page}` : `Page ${x.page}`}]\n${x.text}`).join("\n\n");
+    const text = stripThinkingTags(await ai.chat(talkMessages({ message: m, passages, knowledge: "", history, lang, bookTitle: title(), page, numPages: viewer.numPages })));
+    replace({ role: "book", text, page, question: m, lang, at: Date.now(), sources: sources.map(({ text, ...x }) => x) });
     keepChats();
     return text;
   } catch (e) {
@@ -531,16 +518,105 @@ export async function askQuestion(question) {
   app.set((s) => ({ chat: [...s.chat, { role: "user", content: q }, { role: "assistant", pending: true }] }));
   const replace = (msg) => app.set((s) => ({ chat: [...s.chat.slice(0, -1), msg] }));
   try {
-    const answer = await ai.chat(
-      askMessages({ question: q, pageText: await viewer.getPageText(viewer.currentPage), knowledge: knowledgeAsText(S().book, { max: 3000 }), history, lang: prefs().targetLang, bookTitle: title(), page: viewer.currentPage }),
-    );
-    replace({ role: "assistant", content: answer, question: q, page: viewer.currentPage });
+    const page = viewer.currentPage;
+    const { context, sources } = await bookSources(q, page);
+    const answer = await ai.chat(askMessages({ question: q, context, history, lang: prefs().targetLang, bookTitle: title(), page }));
+    replace({ role: "assistant", content: answer, question: q, page, sources: sources.map(({ text, ...x }) => x) });
     keepChats();
     return answer;
   } catch (e) {
     replace({ role: "assistant", error: e.message });
     throw e;
   }
+}
+
+// ---------- Search and ask across the library ----------
+export const searchLibrary = (query, opts) => search.search(query, opts);
+
+// Open a search hit or a cited source: its book, at its page.
+export async function openSource(src) {
+  if (S().book?.id !== src.bookId) await openBookById(src.bookId);
+  else showView("reader");
+  setTimeout(() => goTo(src.page), S().book?.id === src.bookId ? 80 : 0);
+  if (src.type === "note") showTab("knowledge");
+}
+
+let libChatLoaded = false;
+export async function loadLibraryChat() {
+  if (libChatLoaded) return;
+  libChatLoaded = true;
+  const kept = await local.getMeta("library-chat").catch(() => null);
+  if (Array.isArray(kept) && !S().libChat.length) app.set({ libChat: kept });
+}
+const keepLibraryChat = () => local.putMeta("library-chat", S().libChat.filter((m) => !m.pending && !m.error).slice(-40), { quiet: true }).catch(() => {});
+
+export async function askLibrary(question) {
+  const q = question.trim();
+  if (!q) return;
+  if (!needAi("chat", () => askLibrary(question))) return;
+  const history = S()
+    .libChat.filter((m) => !m.pending && !m.error)
+    .slice(-6)
+    .map(({ role, content }) => ({ role, content }));
+  app.set((s) => ({ libChat: [...s.libChat, { role: "user", content: q }, { role: "assistant", pending: true }] }));
+  const replace = (msg) => app.set((s) => ({ libChat: [...s.libChat.slice(0, -1), msg] }));
+  try {
+    await persistNow();
+    const { context, sources, info } = await search.retrieve(q, { limit: 10, budget: 9000 });
+    const answer = await ai.chat(libraryMessages({ question: q, context, history, lang: prefs().targetLang, books: info.books }));
+    replace({ role: "assistant", content: answer, question: q, sources: sources.map(({ text, ...x }) => x) });
+    keepLibraryChat();
+    return answer;
+  } catch (e) {
+    replace({ role: "assistant", error: e.message });
+    throw e;
+  }
+}
+export function clearLibraryChat() {
+  app.set({ libChat: [] });
+  keepLibraryChat();
+}
+
+// Meaning search for some books: shows what it takes (requests, tokens, price
+// and where the text goes), asks, then embeds them one by one with progress (S().indexing).
+export async function indexForMeaning(ids) {
+  const emb = embedder();
+  if (!emb) {
+    openSettings("search");
+    return;
+  }
+  if (S().indexing) return toast(t("srch.busy"), "info");
+  const all = await local.listBooks();
+  const books = ids ? all.filter((b) => ids.includes(b.id)).map((b) => (S().book?.id === b.id ? S().book : b)) : all;
+  const ests = [];
+  for (const b of books) ests.push(await search.estimate(b));
+  const passages = ests.reduce((s, e) => s + e.passages, 0);
+  const missing = ests.filter((e) => e.missingFile).length;
+  const tokens = ests.reduce((s, e) => s + e.tokens, 0);
+  const message =
+    t("srch.costService", { n: passages, books: books.length, requests: ests.reduce((s, e) => s + e.requests, 0), tokens: tokens.toLocaleString(), service: emb.name, model: emb.model }) +
+    (emb.price ? ` ${t("srch.price", { price: emb.price })}` : "");
+  const ok = await confirmAsk({ title: t("srch.indexTitle"), message: missing ? `${message}\n\n${t("srch.missing", { n: missing })}` : message, ok: t("srch.indexGo") });
+  if (!ok) return;
+  const ctl = new AbortController();
+  let done = 0;
+  try {
+    for (const [i, b] of books.entries()) {
+      if (ctl.signal.aborted || ests[i].missingFile) continue;
+      app.set({ indexing: { title: b.title, i: i + 1, n: books.length, done: 0, total: ests[i].passages, stop: () => ctl.abort() } });
+      await search.indexMeaning(b, { signal: ctl.signal, onProgress: (d, total) => app.set((s) => ({ indexing: s.indexing && { ...s.indexing, done: d, total } })) });
+      done++;
+    }
+    if (!ctl.signal.aborted) toast(t("srch.indexed", { n: done }), "success");
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    app.set({ indexing: null, searchRev: S().searchRev + 1 });
+  }
+}
+export async function stopMeaning(id) {
+  await search.forgetMeaning(id);
+  app.set({ searchRev: S().searchRev + 1 });
 }
 
 // ---------- Knowledge ----------

@@ -15,6 +15,7 @@ import { Btn, Empty, ErrorBox, Icon, IconBtn, LangOptions, Markdown, Skeleton, S
 import { StoryPlayer } from "./StoryPlayer.jsx";
 import { openJobs } from "./Jobs.jsx";
 import { openBookData } from "./BookData.jsx";
+import { CitedAnswer, HitList, MeaningNote, useSearch } from "./Search.jsx";
 
 const fix = () => A.openSettings("providers");
 const quiet = (p) => p?.catch?.(() => {});
@@ -249,6 +250,7 @@ export function AskTab() {
           {t("ask.clear")}
         </button>
       )}
+      <AskScope />
       <div className="chat-log" id="chat-log" ref={log} aria-live="polite">
         {!chat.length && (
           <Empty icon="chat">
@@ -281,9 +283,9 @@ export function AskTab() {
             </div>
           ) : (
             <div key={i} className="msg bot">
-              <Markdown text={m.content} className="" style={{ display: "contents" }} />
+              <CitedAnswer text={m.content} sources={m.sources} />
               <div className="msg-actions">
-                <IconBtn className="xs" icon="bookmarkPlus" size={16} tip={t("act.save")} onClick={() => A.addNote({ page: m.page, quote: m.question, note: m.content, kind: "qa", lang: getSettings().reading.targetLang })} />
+                <IconBtn className="xs" icon="bookmarkPlus" size={16} tip={t("act.save")} onClick={() => A.addNote({ page: m.page, quote: m.question, note: m.content.replace(/\[S\d{1,2}\]/g, ""), kind: "qa", lang: getSettings().reading.targetLang })} />
                 <IconBtn className="xs" icon="copy" size={16} tip={t("common.copy")} onClick={() => copy(m.content)} />
               </div>
             </div>
@@ -372,12 +374,49 @@ function NoteCard({ n, index }) {
   );
 }
 
+// Ask answers from the whole book: says how it finds passages.
+function AskScope() {
+  const book = useStore((s) => s.book);
+  return book ? <MeaningNote bookIds={[book.id]} compact /> : null;
+}
+
+// Search this book's notes (and its text) with the app's one search.
+function NoteSearch({ book, query, setQuery, withText, setWithText }) {
+  return (
+    <div className="kb-search">
+      <label className="search">
+        <Icon name="search" size={16} />
+        <input id="kb-search" type="search" autoComplete="off" placeholder={t("srch.notesPh")} aria-label={t("srch.notesPh")} value={query} onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      {query.trim().length > 1 && (
+        <label className="kb-withtext">
+          <input type="checkbox" id="kb-withtext" checked={withText} onChange={(e) => setWithText(e.target.checked)} />
+          {t("srch.withText")}
+        </label>
+      )}
+    </div>
+  );
+}
+
+function NoteHits({ book, query, withText }) {
+  const state = useSearch(query, { books: [book.id], types: withText ? ["note", "page"] : ["note"], limit: 25 });
+  return (
+    <>
+      <MeaningNote bookIds={[book.id]} compact />
+      <HitList state={state} showBook={false} empty={t("srch.noneNotes")} />
+    </>
+  );
+}
+
 export function KnowledgeTab() {
   const book = useStore((s) => s.book);
   const filter = useStore((s) => s.kbFilter);
   useStore((s) => s.rev);
   const settings = useSettings();
+  const [query, setQuery] = useState("");
+  const [withText, setWithText] = useState(false);
   if (!book) return null;
+  const searching = query.trim().length > 1;
   const notes = book.notes.slice().sort((x, y) => x.page - y.page || x.createdAt.localeCompare(y.createdAt));
   const kinds = [...new Set(notes.map((n) => n.kind))];
   const f = filter !== "all" && !kinds.includes(filter) ? "all" : filter;
@@ -415,6 +454,11 @@ export function KnowledgeTab() {
         <Btn className="primary sm" id="kb-copy" icon="copy" iconSize={16} label={t("kb.copy")} onClick={() => navigator.clipboard.writeText(toMarkdown(book)).then(() => toast(t("kb.copied"), "success"))} />
         <IconBtn className="sm" id="kb-more" icon="more" size={18} tip={t("common.more")} onClick={more} />
       </div>
+      <NoteSearch book={book} query={query} setQuery={setQuery} withText={withText} setWithText={setWithText} />
+      {searching ? (
+        <NoteHits book={book} query={query} withText={withText} />
+      ) : (
+        <>
       <PageMap />
       <div className="chips scroll" id="kb-filters">
         {["all", ...kinds].map((k) => (
@@ -436,6 +480,8 @@ export function KnowledgeTab() {
           </li>
         )}
       </ul>
+        </>
+      )}
     </>
   );
 }

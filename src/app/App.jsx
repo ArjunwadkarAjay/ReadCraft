@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { IndexingBar } from "./Search.jsx";
 import { applyTheme } from "../ui/theme.js";
 import { isDesktop } from "../platform.js";
 import { storageKind } from "../storage/local.js";
@@ -163,6 +164,7 @@ export function App() {
       <BookDataDialog />
       <VaultDialog />
       <ConnectAiDialog />
+      <IndexingBar />
       <AskDialog />
       <Menu />
       <Toasts />

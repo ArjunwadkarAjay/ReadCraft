@@ -182,13 +182,40 @@ function BookTools({ open }) {
 
   useWebMCP({
     name: "ask_about_book",
-    description: "Answers a question about the current page and the user's notes, and shows the answer in the Ask panel.",
+    description: "Answers a question about the open book from passages found anywhere in it and the user's notes, citing pages, and shows the answer in the Ask panel.",
     enabled: open,
     inputSchema: obj({ question: { type: "string", description: "The question to answer." } }, ["question"]),
     async execute({ question }) {
       if (!question?.trim()) return err("Pass a question.");
       A.showTab("ask");
       return { answer: await A.askQuestion(question) };
+    },
+  });
+
+  useWebMCP({
+    name: "search_library",
+    description: "Finds passages in the user's books and their notes that match a query, by words and (for books indexed for it) by meaning. Use it to locate where something is discussed before opening a book or answering.",
+    inputSchema: obj({
+      query: { type: "string", description: "What to look for." },
+      bookId: { type: "string", description: "Only this book (from list_books); all books if left out." },
+      types: { type: "array", items: { type: "string", enum: ["page", "note"] }, default: ["page", "note"], description: "Book text, notes, or both." },
+      limit: { type: "integer", minimum: 1, maximum: 30, default: 10 },
+    }, ["query"]),
+    annotations: { readOnlyHint: true, untrustedContentHint: true },
+    async execute({ query, bookId, types = ["page", "note"], limit = 10 }) {
+      if (!query?.trim()) return err("Pass a query.");
+      const { hits, info } = await A.searchLibrary(query, { books: bookId ? [bookId] : null, types, limit: Math.min(30, Math.max(1, Number(limit) || 10)) });
+      return { results: hits.map(({ bookId, title, page, type, kind, snippet, by }) => ({ bookId, title, page, type, kind, snippet, matchedBy: by })), booksSearched: info.books, booksNotOnDevice: info.unread };
+    },
+  });
+
+  useWebMCP({
+    name: "ask_library",
+    description: "Answers a question from all the user's books and notes, citing book and page, and shows it in the library's Ask panel.",
+    inputSchema: obj({ question: { type: "string", description: "The question to answer." } }, ["question"]),
+    async execute({ question }) {
+      if (!question?.trim()) return err("Pass a question.");
+      return { answer: await A.askLibrary(question) };
     },
   });
 

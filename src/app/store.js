@@ -47,6 +47,11 @@ export const app = createStore({
   chat: [], // [{ role, content, pending?, error? }]
   talk: [], // talk to the book: [{ role: "user"|"book", text, pending?, error?, page? }]
   talkOpen: false,
+  libChat: [], // ask the whole library: [{ role, content, sources?, pending?, error? }]
+  indexing: null, // meaning search being built: { title, i, n, done, total, download?, stop }
+  searchRev: 0,
+  hubTab: null, // "search" | "ask": the library's knowledge hub
+  hubQuery: "", // bump when a book's search index changes
   jobs: [], // work over many pages, see jobs.js
   jobsOpen: false,
   bookData: null, // export/import a book's data: { mode: "export" | "import", bookId } // the Jobs dialog: false | { view: "list" | "new" | "result", draft?, id? }

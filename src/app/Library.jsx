@@ -10,6 +10,24 @@ import { openJobs } from "./Jobs.jsx";
 import { openBookData } from "./BookData.jsx";
 import { Btn, Cover, Empty, Icon, IconBtn } from "./ui.jsx";
 import { loadThumb, onThumb, thumbOf } from "../features/thumbs.js";
+import { HitList, KnowledgeHub, useSearch } from "./Search.jsx";
+
+// Typing in the library search also looks inside books and notes.
+function InsideBooks({ query }) {
+  const state = useSearch(query, { limit: 5 });
+  if (!state.q || (!state.hits.length && !state.loading)) return null;
+  return (
+    <section className="inside-books" id="inside-books">
+      <header>
+        <h3>{t("srch.inside")}</h3>
+        <button type="button" className="link" id="inside-more" onClick={() => (app.set({ hubQuery: query, hubTab: "search" }), go("knowledge"))}>
+          {t("srch.seeAll")}
+        </button>
+      </header>
+      <HitList state={state} />
+    </section>
+  );
+}
 
 const KIND_ICON = { book: "book", knowledge: "bookmark", translation: "languages", story: "film" };
 const rootMeta = (id) => ROOTS.find((r) => r.id === id);
@@ -416,8 +434,10 @@ export function LibraryView({ hidden }) {
                   <span className="az">A–Z</span>
                 </button>
               </div>
+              <Btn className="ghost" id="lib-ask" icon="chat" label={t("hub.askShort")} onClick={() => (app.set({ hubTab: "ask" }), go("knowledge"))} />
               {root === "library" && <Btn className="primary" id="lib-add" icon="plus" label={t("lib.addBook")} onClick={() => openAdd(folder)} />}
             </header>
+            {root === "knowledge" && folder === "knowledge" && <KnowledgeHub key={app.get().hubQuery || ""} initialQuery={app.get().hubQuery || ""} />}
             <div id="lib-grid" className="lib-grid" key={`${folder}:${q}`}>
               {folders.length || items.length ? (
                 <>
@@ -436,6 +456,7 @@ export function LibraryView({ hidden }) {
                 </Empty>
               )}
             </div>
+            {root === "library" && q.length > 1 && <InsideBooks query={query} />}
           </div>
         )}
       </div>
