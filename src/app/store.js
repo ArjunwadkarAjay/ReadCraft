@@ -29,15 +29,23 @@ export const app = createStore({
   page: 1,
   numPages: 0,
   zoom: 1.25,
-  zoomFit: true, // the page follows the reader's width until the user zooms
+  zoomFit: "width", // "width" | "page" while following a fit, false once the user zooms
   tab: "explain",
   panelOpen: true,
   panelFull: false,
   selection: null,
   toolbar: null, // { left, top } | null
+  annot: null, // { id, at: DOMRect } the note card opened from an icon on the page
+  annotsOn: localStorage.getItem("readcraft.annots") !== "off", // icons and overlays on the PDF
+  pendingNotes: [], // rewrites being written: shown on the page, not saved yet
   explain: null, // { quote, loading, text, error, page, n }
   translation: null, // { quote, loading, text, error, page, lang, cached, n }
   chat: [], // [{ role, content, pending?, error? }]
+  talk: [], // talk to the book: [{ role: "user"|"book", text, pending?, error?, page? }]
+  talkOpen: false,
+  jobs: [], // work over many pages, see jobs.js
+  jobsOpen: false,
+  bookData: null, // export/import a book's data: { mode: "export" | "import", bookId } // the Jobs dialog: false | { view: "list" | "new" | "result", draft?, id? }
   listening: false,
   listenStatus: "",
   listenError: "",

@@ -6,11 +6,12 @@ import { PdfViewer } from "../reader/pdfViewer.js";
 import { local, newBook, hashBytes } from "../storage/local.js";
 import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
-import { askMessages, explainMessages, parseJson, storyMessages, summaryMessages } from "../features/prompts.js";
+import { askMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
 import { knowledgeAsText, makeNote, download } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
 import { app, dismissToast, toast } from "./store.js";
+import { LANDSCAPE_PHONE, PHONE } from "./hooks.js";
 
 export const STORY_STYLES = [
   ["🧩", "story.style.comic", "comic strip with friendly characters"],
@@ -31,11 +32,41 @@ const prefs = () => getSettings().reading;
 const title = () => S().book?.title || "this document";
 const bump = () => app.set((s) => ({ rev: s.rev + 1 }));
 const bumpLib = () => app.set((s) => ({ libRev: s.libRev + 1 }));
-const phone = () => matchMedia("(max-width: 760px), (max-width: 1100px) and (orientation: portrait)").matches;
-export const highlights = () => (S().book?.notes || []).filter((n) => n.rects?.length);
+const phone = () => matchMedia(PHONE).matches;
+// The tool panel covers the page (bottom sheet or, sideways, a side sheet).
+const panelCovers = () => phone() || matchMedia(LANDSCAPE_PHONE).matches;
+// Whether the page shows a note's text over its passage. Rewrites (and
+// translations put on the page) follow Settings → Reading → "On the page",
+// unless that one passage was switched from its card (note.show).
+export const showsChanged = (n) => (n.show ? n.show === "changed" : (n.kind === "rewrite" || Boolean(n.overlay)) && prefs().pageText !== "original");
+export const highlights = () =>
+  [...(S().book?.notes || []), ...S().pendingNotes].filter((n) => n.rects?.length).map((n) => ({ ...n, overlayOn: n.pending || showsChanged(n) }));
+
+// One passage: show its changed text or the original.
+export function showOnPage(id, changed) {
+  const n = S().book.notes.find((x) => x.id === id);
+  if (!n) return;
+  updateNote(id, { show: changed ? "changed" : "original", ...(changed && n.kind === "translation" ? { overlay: true } : {}) });
+}
+
+// The app-wide choice; clears per-passage choices in the open book so all follow it.
+export function setPageText(mode) {
+  const s = structuredClone(getSettings());
+  s.reading.pageText = mode;
+  saveSettings(s);
+  const b = S().book;
+  if (b) {
+    for (const n of b.notes) delete n.show;
+    persistSoon();
+    viewer?.setHighlights(highlights());
+    bump();
+  }
+}
 
 export function attachViewer(el) {
   viewer = new PdfViewer(el, {
+    peekHint: () => t("annot.peekHint"),
+    onAnnotation: (id, button) => app.set({ annot: { id, at: button.getBoundingClientRect() }, toolbar: null }),
     onScaleChange: (zoom, fit) => {
       app.set({ zoom, zoomFit: fit });
       viewer?.setHighlights(highlights());
@@ -49,6 +80,9 @@ export function attachViewer(el) {
       }
     },
   });
+  viewer.setAnnotationsVisible(S().annotsOn);
+  // A card opened from an icon belongs to that spot on the page: close it on scroll.
+  el.addEventListener("scroll", () => S().annot && app.set({ annot: null }), { passive: true });
   return viewer;
 }
 
@@ -70,6 +104,13 @@ export function showView(view) {
   if (view === "reader" && !S().book) return;
   withViewTransition(() => app.set({ view }));
   if (view === "library") persistNow().then(reloadLibrary);
+}
+
+// The logo: back to the top of the library, from anywhere in the app.
+export function goHome() {
+  app.set({ settingsOpen: false, libFolder: "library" });
+  showView("library");
+  document.querySelector(".library-view, .views")?.scrollTo?.({ top: 0 });
 }
 
 export async function reloadLibrary() {
@@ -95,9 +136,11 @@ export async function addBook(bytes, { title: name, source, id, folder }) {
 
 export async function openBook(book, bytes) {
   if (S().book && S().book.id !== book.id) await persistNow();
+  // A job may have added to this book since the library list was read.
+  if (S().book?.id !== book.id) book = (await local.getBook(book.id)) || book;
   stopListening();
   book.openedAt = Date.now();
-  app.set({ book, chat: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
+  app.set({ book, chat: book.chat || [], talk: book.talk || [], talkOpen: false, annot: null, pendingNotes: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
   document.title = `${book.title} · ReadCraft`;
   showView("reader");
   await viewer.open(bytes);
@@ -106,7 +149,7 @@ export async function openBook(book, bytes) {
   persistSoon();
   viewer.setHighlights(highlights());
   if (book.lastPage > 1) setTimeout(() => viewer.goTo(book.lastPage), 60);
-  if (phone()) setPanel(false);
+  if (panelCovers()) setPanel(false);
   bump();
 }
 
@@ -232,13 +275,13 @@ export function toggleTheme() {
 export const openSettings = (section) => app.set({ settingsOpen: true, ...(section ? { settingsSection: section } : {}) });
 
 // ---------- Explain ----------
-export async function runExplain(quote, page = viewer.currentPage) {
+export async function runExplain(quote, page = viewer.currentPage, rects = []) {
   quote = quote || "";
-  app.set({ explain: { quote, loading: true, page, n: Date.now() } });
+  app.set({ explain: { quote, loading: true, page, rects, n: Date.now() } });
   try {
     const pageText = await viewer.getPageText(page);
     const text = await ai.chat(explainMessages({ text: quote || pageText, context: quote ? pageText : "", level: prefs().level, lang: prefs().targetLang, bookTitle: title() }));
-    app.set({ explain: { quote, text, page, n: Date.now() } });
+    app.set({ explain: { quote, text, page, rects, n: Date.now() } });
     return text;
   } catch (e) {
     app.set({ explain: { quote, error: e.message, page, n: Date.now() } });
@@ -247,7 +290,7 @@ export async function runExplain(quote, page = viewer.currentPage) {
 }
 
 // ---------- Translate ----------
-export async function runTranslate(text, page = viewer.currentPage) {
+export async function runTranslate(text, page = viewer.currentPage, rects = []) {
   const { sourceLang: source, targetLang: target } = prefs();
   const quote = text || "";
   if (!text) {
@@ -257,12 +300,12 @@ export async function runTranslate(text, page = viewer.currentPage) {
       return cached.text;
     }
   }
-  app.set({ translation: { quote, loading: true, page, lang: target, n: Date.now() } });
+  app.set({ translation: { quote, loading: true, page, lang: target, rects, n: Date.now() } });
   try {
     const input = text || (await viewer.getPageText(page));
     const out = await ai.translate(input, { source, target });
     const createdAt = new Date().toISOString();
-    app.set({ translation: { text: out, page, quote, lang: target, createdAt, n: Date.now() } });
+    app.set({ translation: { text: out, page, quote, lang: target, rects, createdAt, n: Date.now() } });
     if (!text) {
       const b = S().book;
       b.translations = b.translations.filter((x) => !(x.page === page && x.lang === target));
@@ -322,6 +365,72 @@ export async function runListen(text, { continuePages = prefs().autoContinue, la
 }
 
 // ---------- Ask ----------
+// Ask and Talk conversations are kept with the book (finished messages only).
+function keepChats() {
+  const b = S().book;
+  if (!b) return;
+  b.chat = S().chat.filter((m) => !m.pending && !m.error).map(({ role, content, question, page }) => ({ role, content, ...(question ? { question, page } : {}) }));
+  b.talk = S().talk.filter((m) => !m.pending && !m.error && m.text).map(({ pending, ...m }) => m);
+  persistSoon();
+}
+export function clearChat(which) {
+  app.set(which === "talk" ? { talk: [] } : { chat: [] });
+  keepChats();
+}
+
+// ---------- Talk to the book ----------
+// Pages most related to what the reader said (plain word overlap), plus the
+// page they're on. Page text is read once and cached by the viewer.
+async function pagesFor(message, page) {
+  const words = [...new Set(message.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])];
+  const n = viewer.numPages;
+  const scored = [];
+  for (let p = 1; p <= n; p++) {
+    const text = await viewer.getPageText(p).catch(() => "");
+    const low = text.toLowerCase();
+    let score = p === page ? 2 : Math.abs(p - page) === 1 ? 0.5 : 0;
+    for (const w of words) if (low.includes(w)) score += 1 + Math.min(3, low.split(w).length - 2) * 0.3;
+    if (text) scored.push({ p, text, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  let budget = 7000;
+  const out = [];
+  for (const s of scored.slice(0, 4)) {
+    if (budget <= 0) break;
+    const part = s.text.slice(0, Math.min(budget, 2500));
+    budget -= part.length;
+    out.push({ p: s.p, part });
+  }
+  return out.sort((a, b) => a.p - b.p).map((x) => `[Page ${x.p}]\n${x.part}`).join("\n\n");
+}
+
+export async function talkToBook(message, { lang = prefs().targetLang } = {}) {
+  const m = message.trim();
+  if (!m || !S().book) return;
+  const history = S()
+    .talk.filter((x) => !x.pending && !x.error && x.text)
+    .slice(-8)
+    .map((x) => ({ role: x.role === "book" ? "assistant" : "user", content: x.text }));
+  app.set((s) => ({ talk: [...s.talk, { role: "user", text: m }, { role: "book", pending: true }] }));
+  const replace = (msg) => app.set((s) => ({ talk: [...s.talk.slice(0, -1), msg] }));
+  try {
+    const page = viewer.currentPage;
+    const passages = await pagesFor(m, page);
+    const text = stripThinkingTags(
+      await ai.chat(talkMessages({ message: m, passages, knowledge: knowledgeAsText(S().book, { max: 1500 }), history, lang, bookTitle: title(), page, numPages: viewer.numPages })),
+    );
+    replace({ role: "book", text, page, question: m, lang, at: Date.now() });
+    keepChats();
+    return text;
+  } catch (e) {
+    replace({ role: "book", error: e.message });
+    throw e;
+  }
+}
+const stripThinkingTags = (s) => s.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/[*_#`]/g, "").trim();
+
+export const openTalk = () => app.set({ talkOpen: true, toolbar: null });
+
 export async function askQuestion(question) {
   const q = question.trim();
   if (!q || !S().book) return;
@@ -333,6 +442,7 @@ export async function askQuestion(question) {
       askMessages({ question: q, pageText: await viewer.getPageText(viewer.currentPage), knowledge: knowledgeAsText(S().book, { max: 3000 }), history, lang: prefs().targetLang, bookTitle: title(), page: viewer.currentPage }),
     );
     replace({ role: "assistant", content: answer, question: q, page: viewer.currentPage });
+    keepChats();
     return answer;
   } catch (e) {
     replace({ role: "assistant", error: e.message });
@@ -350,6 +460,59 @@ export function addNote(fields) {
   toast(t("kb.saved", { page: note.page }), "success");
   return note;
 }
+export function updateNote(id, patch) {
+  const n = S().book.notes.find((x) => x.id === id);
+  if (!n) return;
+  Object.assign(n, patch);
+  persistSoon();
+  viewer.setHighlights(highlights());
+  bump();
+}
+
+// Show icons and overlays on the PDF, or hide them to see the page as it is.
+export function setAnnotationsOn(on) {
+  localStorage.setItem("readcraft.annots", on ? "on" : "off");
+  app.set({ annotsOn: on, annot: null });
+  viewer?.setAnnotationsVisible(on);
+}
+
+// ---------- Rewrite ----------
+// Rewrites a selected passage and shows the result over it on the page.
+export async function runRewrite({ text, page, rects }, style, instruction = "") {
+  const pending = { id: `pending-${Date.now()}`, page, rects, kind: "rewrite", overlay: true, pending: true, quote: text };
+  if (!S().annotsOn) setAnnotationsOn(true);
+  app.set((s) => ({ pendingNotes: [...s.pendingNotes, pending] }));
+  viewer.setHighlights(highlights());
+  const done = () => {
+    app.set((s) => ({ pendingNotes: s.pendingNotes.filter((p) => p !== pending) }));
+    viewer.setHighlights(highlights());
+  };
+  try {
+    const context = await viewer.getPageText(page).catch(() => "");
+    const out = (await ai.chat(rewriteMessages({ text, style, instruction, context, bookTitle: title() }))).trim();
+    done();
+    const note = makeNote({ page, quote: text, note: out, kind: "rewrite", rects, overlay: true, style: instruction || style });
+    S().book.notes.push(note);
+    persistSoon();
+    viewer.setHighlights(highlights());
+    bump();
+    toast(t("rw.done"), "success");
+    return note;
+  } catch (e) {
+    done();
+    toast(e.message, "error");
+    throw e;
+  }
+}
+
+// Something outside the reader (a job) changed the open book.
+// Saved at once: a fast job would keep postponing a delayed save.
+export function bookChanged() {
+  viewer?.setHighlights(highlights());
+  bump();
+  return persistNow();
+}
+
 export function deleteNote(id) {
   const b = S().book;
   b.notes = b.notes.filter((n) => n.id !== id);

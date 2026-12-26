@@ -1,7 +1,7 @@
 // The single seam between features and AI vendors. Features call `ai.*`;
 // which vendor answers is decided by Settings → Routing (or VITE_* defaults).
 import { getSettings, langName } from "../config.js";
-import { createSarvamProvider } from "./sarvam.js";
+import { STT_LANGS as SARVAM_STT_LANGS, createSarvamProvider } from "./sarvam.js";
 import { createOpenAICompatibleProvider } from "./openaiCompatible.js";
 import { createHuggingFaceProvider } from "./huggingface.js";
 import { createBrowserProvider } from "./browser.js";
@@ -58,7 +58,13 @@ export const ai = {
 
   // Returns an async iterator-like player that speaks long text chunk by chunk.
   speak(text, { lang, onProgress } = {}) {
-    const { provider, route } = resolve("tts");
+    let { provider, route } = resolve("tts");
+    // A voice that doesn't speak this language: use the device's own voice.
+    if (provider.ttsLangs && !provider.ttsLangs.includes(lang)) {
+      if (!("speechSynthesis" in window)) throw new Error(`No voice for ${langName(lang)} here. Route Read aloud to another provider in Settings → Routing.`);
+      provider = createBrowserProvider();
+      route = {};
+    }
     const parts = chunkText(text, provider.limits.tts || 2400);
     let current = null;
     let stopped = false;
@@ -82,6 +88,20 @@ export const ai = {
         current?.stop();
       },
     };
+  },
+
+  // Speech to text with the first Sarvam connection that has a key (no routing
+  // needed). Null when none is set up: callers fall back to the browser's own.
+  sttConnection(lang) {
+    if (lang && !SARVAM_STT_LANGS.includes(lang)) return null; // the browser's recognition handles other languages
+    return getSettings().connections.find((c) => c.type === "sarvam" && c.apiKey) || null;
+  },
+  async transcribe(blob, lang) {
+    const conn = this.sttConnection();
+    if (!conn) throw new Error("Speech to text needs a Sarvam key (Settings → AI providers).");
+    const key = JSON.stringify(conn);
+    if (!cache.has(key)) cache.set(key, FACTORIES[conn.type](conn));
+    return cache.get(key).stt({ blob, lang });
   },
 
   async image(prompt) {

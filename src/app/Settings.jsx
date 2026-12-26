@@ -10,10 +10,10 @@ import { storageKind, local } from "../storage/local.js";
 import { formatBytes, hue } from "../ui/dom.js";
 import { app, busy, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { useBusy, useSettings } from "./hooks.js";
-import { clearAll, exportBackup, importBackup } from "./actions.js";
+import { clearAll, exportBackup, importBackup, setPageText } from "./actions.js";
 import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
-import { Btn, Field, Icon, IconBtn, Switch } from "./ui.jsx";
+import { Btn, Field, Icon, IconBtn, LangOptions, Switch } from "./ui.jsx";
 
 const MODEL_HINTS = {
   sarvam: { chat: SARVAM_CHAT_MODELS, translate: SARVAM_TRANSLATE_MODELS, tts: SARVAM_TTS_MODELS },
@@ -310,22 +310,14 @@ function Reading() {
   return (
     <>
       <section className="group grid2">
-        <Field label={t("reading.target")} hint={t("reading.targetHint")}>
+        <Field label={t("reading.target")} hint={`${t("reading.targetHint")} ${t("reading.worldHint")}`}>
           <select value={r.targetLang} onChange={(e) => set({ targetLang: e.target.value })}>
-            {LANGUAGES.map(([c, n]) => (
-              <option key={c} value={c}>
-                {n}
-              </option>
-            ))}
+            <LangOptions />
           </select>
         </Field>
         <Field label={t("reading.source")} hint={t("reading.sourceHint")}>
           <select value={r.sourceLang} onChange={(e) => set({ sourceLang: e.target.value })}>
-            {[["auto", t("lang.auto")], ...LANGUAGES].map(([c, n]) => (
-              <option key={c} value={c}>
-                {n}
-              </option>
-            ))}
+            <LangOptions auto />
           </select>
         </Field>
       </section>
@@ -338,6 +330,17 @@ function Reading() {
             </button>
           ))}
         </div>
+      </section>
+      <section className="group">
+        <h4>{t("reading.pageText")}</h4>
+        <div className="seg" role="radiogroup" aria-label={t("reading.pageText")} id="page-text">
+          {["changed", "original"].map((m) => (
+            <button key={m} role="radio" data-mode={m} aria-checked={(r.pageText || "changed") === m} className={(r.pageText || "changed") === m ? "active" : ""} onClick={() => setPageText(m)}>
+              {t(`reading.pageText.${m}`)}
+            </button>
+          ))}
+        </div>
+        <small className="field-hint">{t("reading.pageTextHint")}</small>
       </section>
       <section className="group">
         <Switch checked={r.autoContinue} onChange={(v) => set({ autoContinue: v })} label={t("listen.continue")} />

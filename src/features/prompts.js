@@ -20,6 +20,48 @@ export function explainMessages({ text, context, level, lang, bookTitle }) {
   ];
 }
 
+// Rewrite a passage in place. Keeps the passage's language unless told otherwise.
+export const REWRITE_STYLES = {
+  simpler: "in simpler words that a 12-year-old can follow, keeping every fact",
+  shorter: "much shorter, keeping only what matters",
+  clearer: "more clearly, fixing awkward or confusing sentences",
+  formal: "in a more formal, polished tone",
+  casual: "in a friendly, conversational tone",
+  bullets: "as a few short bullet points",
+};
+export function rewriteMessages({ text, style, instruction, context, bookTitle }) {
+  const how = instruction ? `following this instruction: ${instruction}` : REWRITE_STYLES[style] || REWRITE_STYLES.simpler;
+  return [
+    {
+      role: "system",
+      content:
+        `You rewrite passages from "${bookTitle}" so they can be shown in place of the original. Rewrite the passage ${how}. ` +
+        `Keep the passage's language unless the instruction asks for another. Do not add facts, comments, titles or quotes. Reply with the rewritten passage only` +
+        `${style === "bullets" ? ", as Markdown bullets" : ", as plain text"}.`,
+    },
+    { role: "user", content: `${context ? `Surrounding context (do not rewrite):\n${context.slice(0, 2000)}\n\n` : ""}Passage:\n${text}` },
+  ];
+}
+
+// "Talk to the book": the book answers as itself, from its own pages.
+export function talkMessages({ message, passages, knowledge, history, lang, bookTitle, page, numPages }) {
+  return [
+    {
+      role: "system",
+      content:
+        `You are the book "${bookTitle}" (${numPages} pages), talking with your reader, who is on page ${page}. ` +
+        `Speak as the book itself, in the first person ("On my page 12 I explain…", "In me, the hero…"). Be warm and a little wondrous, but clear. ` +
+        `Answer only from your own pages given below and the reader's notes; when the answer is not in you, say so kindly and suggest what you do cover. Mention page numbers when they help. ` +
+        `Your reply is read aloud: 1-4 short spoken sentences, no Markdown, no lists, unless the reader asks for more. Reply in ${langName(lang)}.`,
+    },
+    ...history,
+    {
+      role: "user",
+      content: `${passages ? `Your pages that may matter:\n${passages}\n\n` : ""}${knowledge ? `The reader's notes:\n${knowledge}\n\n` : ""}The reader says: ${message}`,
+    },
+  ];
+}
+
 export function askMessages({ question, pageText, knowledge, history, lang, bookTitle, page }) {
   return [
     {

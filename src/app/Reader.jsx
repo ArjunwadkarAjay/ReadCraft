@@ -1,13 +1,13 @@
 // Reader: pdf.js stage, page dock, selection toolbar, tool panel (side panel on
 // desktop, draggable bottom sheet on phones) and the tab rail / tab bar.
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { LANGUAGES } from "../config.js";
 import { LEVELS } from "../features/prompts.js";
 import { t } from "../i18n/index.js";
-import { app, ask, useStore } from "./store.js";
+import { app, ask, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { PHONE, useMedia, useSettings } from "./hooks.js";
-import { addNote, attachViewer, displayLang, goTo, runExplain, runListen, runStory, runTranslate, setPanel, setPref, setZoom, showTab, viewer } from "./actions.js";
-import { Icon, IconBtn } from "./ui.jsx";
+import { addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
+import { REWRITE_STYLES } from "../features/prompts.js";
+import { Icon, IconBtn, Markdown, LangOptions } from "./ui.jsx";
 import { AskTab, ExplainTab, KnowledgeTab, ListenTab, StoryTab, TranslateTab } from "./Tabs.jsx";
 
 export const TABS = [
@@ -24,7 +24,8 @@ function Dock() {
   const numPages = useStore((s) => s.numPages);
   const zoom = useStore((s) => s.zoom);
   const fit = useStore((s) => s.zoomFit);
-  const fitTip = fit ? t("tip.fitOn") : t("tip.fit");
+  const fitTip = fit === "page" ? t("tip.fitPageOn") : fit ? t("tip.fitOn") : t("tip.zoomMenu");
+  const annotsOn = useStore((s) => s.annotsOn);
   return (
     <div className="dock glass" id="dock">
       <IconBtn className="sm" id="prev" icon="chevronLeft" size={18} tip={t("tip.prev")} onClick={() => goTo(page - 1)} />
@@ -35,10 +36,26 @@ function Dock() {
       <IconBtn className="sm" id="next" icon="chevronRight" size={18} tip={t("tip.next")} onClick={() => goTo(page + 1)} />
       <span className="dock-sep" />
       <IconBtn className="sm" id="zoom-out" icon="minus" size={18} tip={t("tip.zoomOut")} onClick={() => setZoom(zoom / 1.2)} />
-      <button id="zoom-label" className={`zoom-label${fit ? " fit" : ""}`} data-tip={fitTip} aria-label={`${Math.round(zoom * 100)}% · ${fitTip}`} aria-pressed={fit} onClick={() => setZoom("fit")}>
+      <button
+        id="zoom-label"
+        className={`zoom-label${fit ? " fit" : ""}`}
+        data-tip={fitTip}
+        aria-label={`${Math.round(zoom * 100)}% · ${fitTip}`}
+        aria-haspopup="menu"
+        onClick={(e) =>
+          openMenu(e.currentTarget, [
+            { label: t("zoom.fitWidth"), icon: "arrowRight", active: fit === "width", action: () => setZoom("fit") },
+            { label: t("zoom.fitPage"), icon: "file", active: fit === "page", action: () => setZoom("page") },
+            { sep: true },
+            ...[0.5, 0.75, 1, 1.25, 1.5, 2].map((z) => ({ label: `${z * 100}%`, active: !fit && Math.abs(zoom - z) < 0.005, action: () => setZoom(z) })),
+          ])
+        }
+      >
         {Math.round(zoom * 100)}%
       </button>
       <IconBtn className="sm" id="zoom-in" icon="plus" size={18} tip={t("tip.zoomIn")} onClick={() => setZoom(zoom * 1.2)} />
+      <span className="dock-sep" />
+      <IconBtn className={`sm annots-toggle${annotsOn ? " on" : ""}`} id="annots-toggle" icon="eye" size={18} tip={t(annotsOn ? "annot.hide" : "annot.show")} aria-pressed={annotsOn} onClick={() => setAnnotationsOn(!annotsOn)} />
     </div>
   );
 }
@@ -46,6 +63,7 @@ function Dock() {
 const SEL_ACTIONS = [
   ["explain", "sparkles", "sel.explain"],
   ["translate", "languages", "sel.translate"],
+  ["rewrite", "wand", "sel.rewrite"],
   ["listen", "headphones", "sel.listen"],
   null,
   ["highlight", "highlighter", "sel.highlight"],
@@ -107,14 +125,16 @@ function SelectionToolbar({ stageRef, panelRef }) {
     };
   }, [coarse]);
 
-  const act = async (a) => {
+  const act = async (a, btn) => {
     const sel = app.get().selection;
     if (!sel) return;
+    const at = btn?.getBoundingClientRect();
     app.set({ toolbar: null });
     window.getSelection().removeAllRanges();
     const quiet = (p) => p.catch(() => {});
-    if (a === "explain") showTab("explain"), quiet(runExplain(sel.text, sel.page));
-    if (a === "translate") showTab("translate"), quiet(runTranslate(sel.text, sel.page));
+    if (a === "explain") showTab("explain"), quiet(runExplain(sel.text, sel.page, sel.rects));
+    if (a === "translate") showTab("translate"), quiet(runTranslate(sel.text, sel.page, sel.rects));
+    if (a === "rewrite") rewriteMenu(at, sel);
     if (a === "listen") runListen(sel.text, { continuePages: false });
     if (a === "highlight") addNote({ page: sel.page, quote: sel.text, kind: "highlight", rects: sel.rects });
     if (a === "note") {
@@ -153,9 +173,9 @@ function SelectionToolbar({ stageRef, panelRef }) {
               if (e.pointerType === "mouse") return;
               e.preventDefault();
               tapped.current = Date.now();
-              act(x[0]);
+              act(x[0], e.currentTarget);
             }}
-            onClick={() => Date.now() - tapped.current > 800 && act(x[0])}
+            onClick={(e) => Date.now() - tapped.current > 800 && act(x[0], e.currentTarget)}
           >
             <Icon name={x[1]} size={18} />
           </button>
@@ -163,6 +183,116 @@ function SelectionToolbar({ stageRef, panelRef }) {
           <span key={i} className="dock-sep" />
         ),
       )}
+    </div>
+  );
+}
+
+// Pick how to rewrite a passage; the result appears over it on the page.
+function rewriteMenu(at, sel, { replace } = {}) {
+  const run = (style, instruction) =>
+    runRewrite(sel, style, instruction)
+      .then(() => replace && deleteNote(replace))
+      .catch(() => {});
+  const anchor = { getBoundingClientRect: () => at || new DOMRect(innerWidth / 2, innerHeight / 2, 0, 0) };
+  // Open after the tap ends: a menu shown during the finger's lift counts that
+  // lift as a tap outside it and closes at once.
+  setTimeout(() => openMenu(anchor, [
+    ...Object.keys(REWRITE_STYLES).map((k) => ({ label: t(`rw.${k}`), icon: RW_ICON[k], action: () => run(k) })),
+    {
+      label: t("rw.custom"),
+      icon: "pencil",
+      action: async () => {
+        const how = await ask({ title: t("rw.customTitle"), quote: sel.text, input: "", placeholder: t("rw.customHint"), ok: t("sel.rewrite") });
+        if (how?.trim()) run("custom", how.trim());
+      },
+    },
+  ]));
+}
+const RW_ICON = { simpler: "sparkles", shorter: "minus", clearer: "check", formal: "file", casual: "chat", bullets: "grid" };
+const PIN_ICON = { note: "pencil", explanation: "sparkles", translation: "languages", qa: "chat", rewrite: "wand", summary: "bookmark" };
+
+// The card that opens when an icon or overlay on the page is tapped.
+function AnnotationCard({ stageRef }) {
+  const annot = useStore((s) => s.annot);
+  useStore((s) => s.rev); // re-render when the note changes
+  const ref = useRef(null);
+  const phone = useMedia(PHONE);
+  const n = annot && app.get().book?.notes.find((x) => x.id === annot.id);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !annot || phone) return;
+    const stage = stageRef.current.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const x = Math.min(stage.width - w - 12, Math.max(12, annot.at.left - stage.left - w / 2));
+    const below = annot.at.bottom - stage.top + 8;
+    el.style.left = `${x}px`;
+    el.style.top = `${below + h < stage.height - 80 ? below : Math.max(12, annot.at.top - stage.top - h - 8)}px`;
+  }, [annot, phone, stageRef]);
+  useEffect(() => {
+    if (!annot) return;
+    const away = (e) => !e.target.closest("#annot-card, .annot-pin, .annot-over, .menu, dialog") && app.set({ annot: null });
+    const esc = (e) => e.key === "Escape" && app.set({ annot: null });
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => (document.removeEventListener("pointerdown", away), document.removeEventListener("keydown", esc));
+  }, [annot]);
+  if (!n) return null;
+  const close = () => app.set({ annot: null });
+  const canOverlay = n.kind === "translation" || n.kind === "rewrite";
+  const on = showsChanged(n);
+  const label = n.kind === "rewrite" && n.style ? `${t("kind.rewrite")} · ${t(`rw.${n.style}`) === `rw.${n.style}` ? n.style : t(`rw.${n.style}`)}` : t(`kind.${n.kind}`);
+  return (
+    <div id="annot-card" ref={ref} className={`annot-card glass kind-${n.kind}`} role="dialog" aria-label={label}>
+      <header>
+        <span className="annot-card-icon">
+          <Icon name={PIN_ICON[n.kind] || "pencil"} size={16} />
+        </span>
+        <strong>{label}</strong>
+        <small>{t("annot.page", { page: n.page })}</small>
+        <IconBtn className="xs" icon="x" size={16} tip={t("common.close")} onClick={close} />
+      </header>
+      {n.quote && n.kind !== "note" && <blockquote className="source">{n.quote.length > 220 ? `${n.quote.slice(0, 220)}…` : n.quote}</blockquote>}
+      {n.kind === "note" && n.quote && <blockquote className="source">{n.quote.length > 160 ? `${n.quote.slice(0, 160)}…` : n.quote}</blockquote>}
+      <div className="annot-card-body">{n.note ? <Markdown text={n.note} /> : <p className="field-hint">{t("annot.empty")}</p>}</div>
+      <footer>
+        {canOverlay && (
+          // What the page shows at this passage: the changed text, or the original.
+          <div className="seg sm" role="group" aria-label={t("annot.onPage")} id="annot-overlay">
+            <button type="button" className={on ? "active" : ""} aria-pressed={on} data-show="changed" onClick={() => showOnPage(n.id, true)}>
+              {t(n.kind === "rewrite" ? "annot.changed" : "annot.translated")}
+            </button>
+            <button type="button" className={on ? "" : "active"} aria-pressed={!on} data-show="original" onClick={() => showOnPage(n.id, false)}>
+              {t("annot.original")}
+            </button>
+          </div>
+        )}
+        {n.kind === "rewrite" && <IconBtn className="sm" id="annot-again" icon="refresh" size={16} tip={t("rw.again")} onClick={(e) => (close(), rewriteMenu(e.currentTarget.getBoundingClientRect(), { text: n.quote, page: n.page, rects: n.rects }, { replace: n.id }))} />}
+        {n.kind === "note" && (
+          <IconBtn
+            className="sm"
+            icon="pencil"
+            size={16}
+            tip={t("annot.edit")}
+            onClick={async () => {
+              const note = await ask({ title: t("note.title"), quote: n.quote, textarea: n.note, ok: t("note.save") });
+              if (note !== null) updateNote(n.id, { note });
+            }}
+          />
+        )}
+        <IconBtn className="sm" icon="headphones" size={16} tip={t("act.listen")} onClick={() => runListen(n.note.replace(/[*_`#>-]/g, ""), { continuePages: false, lang: n.lang })} />
+        <IconBtn className="sm" icon="copy" size={16} tip={t("common.copy")} onClick={() => navigator.clipboard.writeText(n.note).then(() => toast(t("common.copied"), "success"))} />
+        <span className="spacer" />
+        <IconBtn
+          className="sm danger"
+          id="annot-delete"
+          icon="trash"
+          size={16}
+          tip={t("common.delete")}
+          onClick={async () => {
+            if (await confirmAsk({ title: t("annot.deleteTitle"), message: t("annot.deleteMsg"), ok: t("common.delete"), danger: true })) close(), deleteNote(n.id);
+          }}
+        />
+      </footer>
     </div>
   );
 }
@@ -215,14 +345,10 @@ function useSheetGestures(panelRef, handles) {
   }, [phone, panelRef, handles]);
 }
 
-function LangSelect({ id, value, list, onChange }) {
+function LangSelect({ id, value, onChange }) {
   return (
     <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-      {list.map((c) => (
-        <option key={c} value={c}>
-          {displayLang(c)}
-        </option>
-      ))}
+      <LangOptions />
     </select>
   );
 }
@@ -247,7 +373,7 @@ function Panel({ panelRef }) {
           <div className="panel-prefs">
             <label className="chip-select" data-tip={t("tip.language")}>
               <Icon name="globe" size={16} />
-              <LangSelect id="pref-lang" value={reading.targetLang} list={LANGUAGES.map(([c]) => c)} onChange={(v) => setPref("targetLang", v)} />
+              <LangSelect id="pref-lang" value={reading.targetLang} onChange={(v) => setPref("targetLang", v)} />
             </label>
             <label className="chip-select level-pref" data-tip={t("tip.level")}>
               <select id="pref-level" value={reading.level} aria-label={t("tip.level")} onChange={(e) => setPref("level", e.target.value)}>
@@ -332,6 +458,7 @@ export function ReaderView({ hidden }) {
         <div id="viewer" className="viewer" ref={viewerRef} />
         <Dock />
         <SelectionToolbar stageRef={stageRef} panelRef={panelRef} />
+        <AnnotationCard stageRef={stageRef} />
       </div>
       <Panel panelRef={panelRef} />
       <Rail />

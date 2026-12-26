@@ -5,7 +5,7 @@ import { storageKind } from "../storage/local.js";
 import { t } from "../i18n/index.js";
 import { app, useStore } from "./store.js";
 import { useLocale, useSettings } from "./hooks.js";
-import { addFiles, openAdd, openSettings, showView, toggleTheme } from "./actions.js";
+import { addFiles, goHome, openAdd, openSettings, showView, toggleTheme } from "./actions.js";
 import { LibraryView } from "./Library.jsx";
 import { ReaderView } from "./Reader.jsx";
 import { AddDialog, AskDialog, Menu, Toasts } from "./Overlays.jsx";
@@ -13,6 +13,9 @@ import { Settings } from "./Settings.jsx";
 import { syncLine, useSync } from "./Connect.jsx";
 import { AgentTools } from "./AgentTools.jsx";
 import { Onboarding } from "./Onboarding.jsx";
+import { TalkDialog } from "./Talk.jsx";
+import { JobsButton, JobsDialog } from "./Jobs.jsx";
+import { BookDataDialog } from "./BookData.jsx";
 import { Icon, IconBtn } from "./ui.jsx";
 
 function ViewSwitch() {
@@ -109,7 +112,7 @@ export function App() {
     <>
       <div className="app">
         <header className="topbar">
-          <a className="brand" href={isDesktop ? undefined : "../"} data-tip={t("tip.home")} data-tip-pos="bottom" aria-label={t("tip.home")} onClick={isDesktop ? (e) => (e.preventDefault(), openSettings("about")) : undefined}>
+          <a className="brand" href="./" data-tip={t("tip.home")} data-tip-pos="bottom" aria-label={t("tip.home")} onClick={(e) => (e.preventDefault(), goHome())}>
             <span className="logo">
               <Icon name="logo" size={20} />
             </span>
@@ -118,6 +121,7 @@ export function App() {
           <ViewSwitch />
           <span className="spacer" />
           <StoragePill />
+          <JobsButton />
           <IconBtn id="btn-add" icon="upload" tip={t("tip.add")} tipPos="bottom" onClick={() => openAdd(view === "library" ? app.get().libFolder : "library")} />
           <button type="button" className="icon-btn" id="btn-theme" data-tip={t("tip.theme")} data-tip-pos="bottom" aria-label={t("tip.theme")} onClick={toggleTheme}>
             <span className="theme-icon">
@@ -138,6 +142,9 @@ export function App() {
       <AddDialog />
       <Settings />
       <Onboarding />
+      <TalkDialog />
+      <JobsDialog />
+      <BookDataDialog />
       <AskDialog />
       <Menu />
       <Toasts />

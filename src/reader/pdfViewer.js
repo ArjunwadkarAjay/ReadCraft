@@ -3,6 +3,7 @@
 import * as pdfjsLib from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "pdfjs-dist/web/pdf_viewer.css";
+import { icon } from "../ui/icons.js";
 import { enableTextSelection } from "./textSelection.js";
 import { attachPinchZoom } from "./pinchZoom.js";
 
@@ -21,13 +22,32 @@ const PHONE = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator
 const MAX_CANVAS_PIXELS = PHONE ? 5_242_880 : 16_777_216;
 const KEEP_RENDERED = PHONE ? 8 : 20;
 
+const PIN_ICON = { note: "pencil", explanation: "sparkles", translation: "languages", qa: "chat", rewrite: "wand", summary: "bookmark" };
+
+// Page text from a PDF without showing it (used by jobs that run in the background).
+export async function loadPdfText(bytes) {
+  const task = pdfjsLib.getDocument({ data: bytes.slice() });
+  const pdf = await task.promise;
+  return {
+    numPages: pdf.numPages,
+    async pageText(n) {
+      const tc = await (await pdf.getPage(n)).getTextContent();
+      return tc.items.map((i) => i.str + (i.hasEOL ? "\n" : " ")).join("").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+    },
+    destroy: () => task.destroy(),
+  };
+}
+
 export class PdfViewer {
-  constructor(container, { onPageChange, onScaleChange } = {}) {
+  constructor(container, { onPageChange, onScaleChange, onAnnotation, peekHint } = {}) {
+    this.peekHint = peekHint; // () => text shown on hovering an overlay
     this.container = container;
+    this.onAnnotation = onAnnotation; // (id, button element) when an icon or overlay on the page is tapped
     this.onPageChange = onPageChange;
     this.onScaleChange = onScaleChange;
     this.scale = 1.25;
-    this.fitWidth = true; // follow the container's width until the user zooms
+    this.fitWidth = true; // follow a fit (see fitMode) until the user zooms
+    this.fitMode = "width"; // "width": the page fills the reader's width; "page": the whole page fits on screen
     this.pageSize = null; // page 1 at scale 1: { width, height }
     this.pdf = null;
     this.pages = []; // { el, rendered, rendering }
@@ -89,9 +109,11 @@ export class PdfViewer {
   // Zoom to `scale`, keeping the anchored spot under (x, y). Snaps to "fit" when close.
   zoomAt(scale, anchor, x, y) {
     if (!this.pdf) return;
-    const fit = this.fitScale();
-    this.fitWidth = Boolean(fit) && Math.abs(scale - fit) / fit < 0.04;
-    this.applyScale(this.fitWidth ? fit : this.clampScale(scale), anchor && { ...anchor, x, y });
+    // Snap to whichever fit is within 4%.
+    const near = ["width", "page"].map((m) => [m, this.fitScale(m)]).find(([, f]) => f && Math.abs(scale - f) / f < 0.04);
+    this.fitWidth = Boolean(near);
+    if (near) this.fitMode = near[0];
+    this.applyScale(near ? near[1] : this.clampScale(scale), anchor && { ...anchor, x, y });
   }
 
   // Width available for a page inside the scroller.
@@ -100,11 +122,18 @@ export class PdfViewer {
     return this.container.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   }
 
-  // Scale at which page 1's width fills the reader; null while the reader is hidden.
-  fitScale() {
+  // Scale at which page 1 fills the reader's width ("width") or fits whole on
+  // screen ("page"); null while the reader is hidden.
+  fitScale(mode = this.fitMode) {
     const room = this.room();
     if (!this.pageSize || room <= 0) return null;
-    return Math.max(MIN_SCALE, Math.min(MAX_FIT, Math.floor((room / this.pageSize.width) * 1000) / 1000));
+    let s = room / this.pageSize.width;
+    if (mode === "page") {
+      const cs = getComputedStyle(this.container);
+      const tall = this.container.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      if (tall > 0) s = Math.min(s, tall / this.pageSize.height);
+    }
+    return Math.max(MIN_SCALE, Math.min(MAX_FIT, Math.floor(s * 1000) / 1000));
   }
 
   // Opens a document fitted to the reader's width. If the reader is still hidden,
@@ -117,6 +146,7 @@ export class PdfViewer {
     const vp1 = first.getViewport({ scale: 1 });
     this.pageSize = { width: vp1.width, height: vp1.height };
     this.fitWidth = true;
+    this.fitMode = "width";
     this.scale = this.fitScale() ?? 1.25;
     for (let n = 1; n <= this.pdf.numPages; n++) {
       const el = document.createElement("div");
@@ -250,7 +280,7 @@ export class PdfViewer {
         canvas.style.animation = "none";
         stale.width = stale.height = 0;
       }
-      el.replaceChildren(canvas, hlLayer, textLayerEl);
+      el.replaceChildren(canvas, hlLayer, textLayerEl, this.makeAnnotLayer());
       el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
       const textContent = await page.getTextContent();
       await new pdfjsLib.TextLayer({ textContentSource: textContent, container: textLayerEl, viewport }).render();
@@ -267,12 +297,23 @@ export class PdfViewer {
     this.trimRendered();
   }
 
-  // Manual zoom. Pass "fit" to go back to fitting the reader's width.
+  // Manual zoom. Pass "fit" (or "width") to fit the reader's width, "page" to fit
+  // the whole page on screen.
   setScale(scale) {
     if (!this.pdf) return;
-    this.fitWidth = scale === "fit";
-    const next = this.fitWidth ? this.fitScale() ?? this.scale : Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+    const mode = scale === "fit" ? "width" : scale === "page" ? "page" : null;
+    this.fitWidth = Boolean(mode);
+    if (mode) this.fitMode = mode;
+    const next = mode ? this.fitScale() ?? this.scale : Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
     this.applyScale(next);
+    // Fit to screen shows the current page from its top.
+    if (mode === "page") {
+      const slot = this.pages[this.currentPage];
+      const c = this.container, prev = c.style.scrollBehavior;
+      c.style.scrollBehavior = "auto";
+      if (slot) c.scrollTop = slot.el.offsetTop - parseFloat(getComputedStyle(c).paddingTop);
+      c.style.scrollBehavior = prev;
+    }
   }
 
   // Resize every page in place and re-render the visible ones, keeping the
@@ -317,7 +358,7 @@ export class PdfViewer {
       c.scrollLeft = xRatio * c.scrollWidth - c.clientWidth / 2;
     }
     c.style.scrollBehavior = prev;
-    this.onScaleChange?.(scale, this.fitWidth);
+    this.onScaleChange?.(scale, this.fitWidth && this.fitMode);
   }
 
   goTo(n) {
@@ -371,7 +412,104 @@ export class PdfViewer {
     for (let n = 1; n <= this.numPages; n++) this.drawHighlights(n);
   }
 
+  makeAnnotLayer() {
+    const layer = document.createElement("div");
+    layer.className = "annot-layer";
+    // Press and hold a rewrite or translation to peek at the original under it;
+    // a short tap opens its card.
+    let hold = null;
+    const unpeek = () => {
+      clearTimeout(hold?.timer);
+      hold?.el.classList.remove("peek");
+    };
+    layer.addEventListener("pointerdown", (e) => {
+      const o = e.target.closest(".annot-over");
+      if (!o) return;
+      hold = { el: o, peeked: false, timer: setTimeout(() => (o.classList.add("peek"), (hold.peeked = true)), 300) };
+    });
+    for (const type of ["pointerup", "pointercancel", "pointerleave"]) layer.addEventListener(type, unpeek, true);
+    layer.addEventListener("contextmenu", (e) => e.target.closest(".annot-over") && e.preventDefault());
+    layer.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-id]");
+      if (!b) return;
+      if (hold?.peeked && hold.el === b) return void (hold = null); // that was a peek, not a tap
+      this.onAnnotation?.(b.dataset.id, b);
+    });
+    return layer;
+  }
+
+  // Icons beside notes, translations and explanations, and rewrites or
+  // translations shown over the passage itself.
+  drawAnnotations(n) {
+    const slot = this.pages[n];
+    const layer = slot?.el.querySelector(".annot-layer");
+    if (!layer) return;
+    const placed = [];
+    const nodes = [];
+    for (const h of this.highlights) {
+      if (h.page !== n || !h.rects?.length) continue;
+      const x0 = Math.min(...h.rects.map((r) => r.x)), y0 = Math.min(...h.rects.map((r) => r.y));
+      const x1 = Math.max(...h.rects.map((r) => r.x + r.w)), y1 = Math.max(...h.rects.map((r) => r.y + r.h));
+      if (h.overlayOn && (h.note || h.pending)) {
+        const o = document.createElement("button");
+        o.type = "button";
+        o.className = `annot-over kind-${h.kind}${h.pending ? " pending" : ""}`;
+        o.dataset.id = h.id;
+        o.setAttribute("aria-label", h.kind);
+        o.dataset.hint = this.peekHint?.() || "";
+        Object.assign(o.style, { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
+        const text = document.createElement("span");
+        text.className = "annot-over-text";
+        text.textContent = h.pending ? "" : h.note.replace(/^\s*[-*]\s+/gm, "• ").replace(/\*\*|__|`/g, "");
+        o.append(text);
+        nodes.push(o);
+      }
+      if (h.kind === "highlight") continue;
+      // The icon sits at the end of the passage's first line. If another icon is
+      // already there, line up beside it (or below it at the page's edge).
+      const first = h.rects.reduce((a, r) => (r.y < a.y - 0.002 || (Math.abs(r.y - a.y) < 0.002 && r.x + r.w > a.x + a.w) ? r : a));
+      let px = Math.min(0.96, first.x + first.w + 0.004), py = first.y + first.h / 2;
+      const pin = 26 / (slot.el.offsetWidth || 600);
+      for (let i = 0; i < 20 && placed.some(([qx, qy]) => Math.abs(qx - px) < pin && Math.abs(qy - py) < pin * 0.8); i++) {
+        if (px + pin < 0.97) px += pin;
+        else (px = Math.min(0.96, first.x + first.w + 0.004)), (py += pin);
+      }
+      placed.push([px, py]);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `annot-pin kind-${h.kind}${h.overlayOn ? " on" : ""}`;
+      b.dataset.id = h.id;
+      b.setAttribute("aria-label", h.kind);
+      b.style.left = `${px * 100}%`;
+      b.style.top = `${py * 100}%`;
+      b.innerHTML = icon(PIN_ICON[h.kind] || "pencil", 13);
+      nodes.push(b);
+    }
+    layer.replaceChildren(...nodes);
+    // Fit each overlay's text inside the passage's box.
+    requestAnimationFrame(() => {
+      for (const o of layer.querySelectorAll(".annot-over:not(.pending)")) {
+        const t = o.firstChild;
+        let lo = 4, hi = Math.max(6, Math.min(28, o.clientHeight));
+        for (let i = 0; i < 7; i++) {
+          const mid = (lo + hi) / 2;
+          t.style.fontSize = `${mid}px`;
+          if (o.scrollHeight > o.clientHeight + 1 || o.scrollWidth > o.clientWidth + 1) hi = mid;
+          else lo = mid;
+        }
+        t.style.fontSize = `${lo}px`;
+        // Still too long at the smallest size: let it grow downwards instead of clipping.
+        if (o.scrollHeight > o.clientHeight + 1) o.classList.add("grow");
+      }
+    });
+  }
+
+  setAnnotationsVisible(on) {
+    this.container.classList.toggle("annots-off", !on);
+  }
+
   drawHighlights(n) {
+    this.drawAnnotations(n);
     const layer = this.pages[n]?.el.querySelector(".highlight-layer");
     if (!layer) return;
     layer.replaceChildren(

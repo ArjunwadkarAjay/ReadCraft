@@ -2,17 +2,19 @@
 import { useEffect, useRef, useState } from "react";
 import { LANGUAGES, getSettings } from "../config.js";
 import { isConfigured } from "../providers/index.js";
-import { download, slugify, toJson, toMarkdown } from "../features/knowledge.js";
+import { toMarkdown } from "../features/knowledge.js";
 import { connected } from "../storage/sync.js";
 import { t } from "../i18n/index.js";
 import { stripMd } from "../ui/dom.js";
 import { Visualizer } from "../ui/visualizer.js";
 import { app, ask, busy, openMenu, toast, useStore } from "./store.js";
-import { useBusy, useSettings } from "./hooks.js";
+import { LANDSCAPE_PHONE, PHONE, useBusy, useSettings } from "./hooks.js";
 import * as A from "./actions.js";
 import { STORY_STYLES, displayLang, viewer } from "./actions.js";
-import { Btn, Empty, ErrorBox, Icon, IconBtn, Markdown, Skeleton, Switch } from "./ui.jsx";
+import { Btn, Empty, ErrorBox, Icon, IconBtn, LangOptions, Markdown, Skeleton, Switch } from "./ui.jsx";
 import { StoryPlayer } from "./StoryPlayer.jsx";
+import { openJobs } from "./Jobs.jsx";
+import { openBookData } from "./BookData.jsx";
 
 const fix = () => A.openSettings("providers");
 const quiet = (p) => p?.catch?.(() => {});
@@ -31,14 +33,26 @@ function ResultCard({ r, note, actions, id }) {
   );
 }
 
-const ResultButtons = ({ onSave, onListen, onCopy, onRedo }) => (
+const ResultButtons = ({ onSave, onListen, onCopy, onRedo, extra }) => (
   <>
+    {extra}
     <IconBtn className="sm" data-act="save" icon="bookmarkPlus" size={18} tip={t("act.save")} onClick={onSave} />
     <IconBtn className="sm" data-act="listen" icon="headphones" size={18} tip={t("act.listen")} onClick={onListen} />
     <IconBtn className="sm" data-act="copy" icon="copy" size={18} tip={t("common.copy")} onClick={onCopy} />
     <IconBtn className="sm" data-act="redo" icon="refresh" size={18} tip={t("act.redo")} onClick={onRedo} />
   </>
 );
+
+// "Do this for many pages": opens a job with this tab's feature.
+function ManyPages({ kind }) {
+  return (
+    <button type="button" className="many-pages" data-kind={kind} id={`many-${kind}`} onClick={() => openJobs({ kind })}>
+      <Icon name="layers" size={16} />
+      <span>{t(`job.many.${kind}`)}</span>
+      <Icon name="chevronRight" size={16} />
+    </button>
+  );
+}
 
 export function ExplainTab() {
   const x = useStore((s) => s.explain);
@@ -51,6 +65,7 @@ export function ExplainTab() {
         <Btn className="primary grow" id="explain-page" icon="sparkles" label={t("explain.page")} loading={loading} onClick={() => run(() => quiet(A.runExplain(null)))} />
         <IconBtn id="summarize-page" icon="bookmarkPlus" tip={t("explain.summarize")} loading={summing} onClick={() => runSum(() => quiet(busy(() => A.summarize(viewer.currentPage, viewer.currentPage))))} />
       </div>
+      <ManyPages kind="explain" />
       {!x ? (
         <Empty icon="sparkles">
           <p>{t("explain.empty")}</p>
@@ -63,7 +78,7 @@ export function ExplainTab() {
             body: <Markdown text={x.text} id="explain-out" />,
             buttons: (
               <ResultButtons
-                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "explanation", lang: lang() })}
+                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "explanation", lang: lang(), rects: x.rects })}
                 onListen={() => A.runListen(stripMd(x.text), { continuePages: false, lang: lang() })}
                 onCopy={() => copy(x.text)}
                 onRedo={() => quiet(A.runExplain(x.quote || null, x.page))}
@@ -85,11 +100,7 @@ export function TranslateTab() {
       <div className="lang-route">
         <label className="chip-select">
           <select id="source-lang" value={reading.sourceLang} aria-label={t("reading.source")} onChange={(e) => A.setPref("sourceLang", e.target.value)}>
-            {["auto", ...LANGUAGES.map(([c]) => c)].map((c) => (
-              <option key={c} value={c}>
-                {displayLang(c)}
-              </option>
-            ))}
+            <LangOptions auto />
           </select>
         </label>
         <Icon name="arrowRight" size={18} />
@@ -100,6 +111,7 @@ export function TranslateTab() {
       <div className="tab-cta">
         <Btn className="primary grow" id="translate-page" icon="languages" label={t("translate.page")} loading={loading} onClick={() => run(() => quiet(A.runTranslate(null)))} />
       </div>
+      <ManyPages kind="translate" />
       {!x ? (
         <Empty icon="languages">
           <p>{t("translate.empty")}</p>
@@ -126,7 +138,25 @@ export function TranslateTab() {
             ),
             buttons: (
               <ResultButtons
-                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang })}
+                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang, rects: x.rects })}
+                extra={
+                  x.rects?.length > 0 && (
+                    <Btn
+                      className="sm"
+                      id="translate-onpage"
+                      icon="eye"
+                      iconSize={15}
+                      label={t("annot.showOnPage")}
+                      onClick={() => {
+                        const n = A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang, rects: x.rects, overlay: true });
+                        A.showOnPage(n.id, true); // shown even when the setting says "original": this was asked for
+                        if (!app.get().annotsOn) A.setAnnotationsOn(true);
+                        // Phones: the sheet covers the page, so close it to show the result.
+                        if (matchMedia(`${PHONE}, ${LANDSCAPE_PHONE}`).matches) A.setPanel(false);
+                      }}
+                    />
+                  )
+                }
                 onListen={() => A.runListen(x.text, { continuePages: false, lang: x.lang })}
                 onCopy={() => copy(x.text)}
                 onRedo={() => {
@@ -203,6 +233,22 @@ export function AskTab() {
   };
   return (
     <>
+      <button type="button" className="talk-cta" id="open-talk" onClick={A.openTalk}>
+        <span className="talk-cta-icon">
+          <Icon name="mic" size={20} />
+        </span>
+        <span>
+          <strong>{t("talk.cta")}</strong>
+          <small>{t("talk.ctaSub")}</small>
+        </span>
+        <Icon name="chevronRight" size={18} />
+      </button>
+      {chat.length > 0 && (
+        <button type="button" className="btn ghost sm chat-clear" id="chat-clear" onClick={() => A.clearChat("ask")}>
+          <Icon name="trash" size={14} />
+          {t("ask.clear")}
+        </button>
+      )}
       <div className="chat-log" id="chat-log" ref={log} aria-live="polite">
         {!chat.length && (
           <Empty icon="chat">
@@ -348,9 +394,12 @@ export function KnowledgeTab() {
           if (a) quiet(busy(() => A.summarize(a, b || a)));
         },
       },
+      { icon: "layers", label: t("job.menuSummary"), action: () => openJobs({ kind: "summary" }) },
+      { icon: "wand", label: t("job.menuRewrite"), action: () => openJobs({ kind: "rewrite" }) },
+      { icon: "layers", label: t("job.title"), action: () => openJobs() },
       { sep: true },
-      { icon: "download", label: t("kb.exportMd"), action: () => download(`${slugify(book.title)}.knowledge.md`, toMarkdown(book), "text/markdown") },
-      { icon: "download", label: t("kb.exportJson"), action: () => download(`${slugify(book.title)}.knowledge.json`, toJson(book), "application/json") },
+      { icon: "download", label: t("bd.menuExport"), action: () => openBookData("export") },
+      { icon: "upload", label: t("bd.menuImport"), action: () => openBookData("import") },
       { sep: true },
       connected()
         ? { icon: st.target === "github" ? "github" : "cloud", label: t("kb.syncNow", { target: st.target === "github" ? "GitHub" : "Google Drive" }), action: () => quiet(busy(() => A.syncTo())) }
@@ -442,6 +491,7 @@ export function StoryTab({ active }) {
             ))}
           </div>
           <Btn className="primary block" id="story-make" icon="wand" label={t("story.make")} onClick={make} />
+          <ManyPages kind="story" />
           <p className="field-hint" id="story-hint">
             {isConfigured("image") ? "" : t("story.noImages")}
           </p>
