@@ -319,6 +319,11 @@ export function goTo(n) {
   viewer.goTo(n);
   requestAnimationFrame(() => requestAnimationFrame(() => viewer.goTo(n)));
 }
+// Next or previous page, counted from the page the reader is on now (not the
+// last rendered number, so quick presses each move a page).
+export function stepPage(d) {
+  if (viewer) goTo(viewer.currentPage + d);
+}
 // A number, or "fit" to fit the page width to the reader.
 export function setZoom(z) {
   viewer?.setScale(z);
