@@ -1509,3 +1509,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent-text)
   .hub-head .seg span { display: inline; }
   #lib-ask span { display: none; }
 }
+
+/* ---------- app language (LanguagePicker.jsx) ---------- */
+.lang-picker { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lang-picker select { width: 100%; }
+.lang-need { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface-2); }
+.lang-need .field-hint { flex: 1 1 220px; margin: 0; }

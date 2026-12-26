@@ -232,11 +232,8 @@ export default {
   "appearance.dark": "Dark",
   "appearance.system": "System",
   "appearance.language": "Interface language",
-  "appearance.generate": "Generate with AI",
-  "appearance.generating": "Translating the interface… {i}/{n}",
-  "appearance.generated": "Generated with AI and saved on this device.",
+  "appearance.generating": "Translating… {i}/{n}",
   "appearance.generatedToast": "Interface language ready",
-  "appearance.needsGenerate": "This language isn't built in yet. Generate it once with your AI provider; it's then saved on this device.",
 
   "conn.sarvam": "Indian-language models: sarvam-105b and open-weight chat, Sarvam Translate (22 languages) and Bulbul voices (11 languages).",
   "conn.openai": "Any OpenAI-compatible API: OpenAI, OpenRouter, Groq, Together, Ollama on your machine, Hugging Face router…",
@@ -660,7 +657,7 @@ export default {
   "ask.clear": "Clear conversation",
   // languages beyond India
   "lang.indian": "Indian languages",
-  "lang.world": "Other languages",
+  "lang.world": "World languages",
   "reading.worldHint": "Sarvam's own translation, voices and speech-to-text cover English and Indian languages. Other languages are translated by the chat model and read aloud with your device's voice.",
   "rotate.right": "Rotate right",
   "rotate.left": "Rotate left",
@@ -807,4 +804,11 @@ export default {
   "srch.set.sarvamHint": "Google's Gemma embedding model on Sarvam: 100+ languages including Indian ones, ₹2 per million tokens (a 300-page book costs well under ₹1). Uses your Sarvam key; the book's text is sent to Sarvam.",
   "srch.set.needKey": "Add your {name} key",
   "srch.price": "Price: {price} per million tokens.",
+  "lang.how.browser": "Your browser can translate the app into this language on this device: free, nothing is sent anywhere. It's done once and kept.",
+  "lang.how.ai": "Translated once with your AI model, then kept on this device.",
+  "lang.how.none": "To use this language, connect AI once (or use Chrome, which translates on the device). The app is translated once and kept.",
+  "lang.newStrings": "{n} new phrases since this language was translated show in English for now.",
+  "lang.translate": "Translate the app",
+  "lang.downloading": "Getting the browser's translator… {pct}%",
+  "lang.noEngine": "No translator is available for this language here. Connect AI and try again.",
 };

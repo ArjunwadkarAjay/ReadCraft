@@ -214,11 +214,8 @@ export default {
   "appearance.dark": "डार्क",
   "appearance.system": "सिस्टम",
   "appearance.language": "इंटरफ़ेस की भाषा",
-  "appearance.generate": "AI से बनाएँ",
-  "appearance.generating": "इंटरफ़ेस का अनुवाद हो रहा है… {i}/{n}",
-  "appearance.generated": "AI से बनाया गया और इस डिवाइस पर सेव है।",
+  "appearance.generating": "अनुवाद हो रहा है… {i}/{n}",
   "appearance.generatedToast": "इंटरफ़ेस की भाषा तैयार है",
-  "appearance.needsGenerate": "यह भाषा अभी शामिल नहीं है। इसे एक बार अपने AI प्रोवाइडर से बनाइए; फिर यह इस डिवाइस पर सेव रहेगी।",
 
   "conn.sarvam": "भारतीय भाषाओं के मॉडल: sarvam-105b और open-weight चैट, Sarvam Translate (22 भाषाएँ) और Bulbul आवाज़ें (11 भाषाएँ)।",
   "conn.openai": "कोई भी OpenAI-compatible API: OpenAI, OpenRouter, Groq, Together, आपकी मशीन पर Ollama, Hugging Face router…",
@@ -642,7 +639,7 @@ export default {
   "ask.clear": "बातचीत साफ़ करें",
   // languages beyond India
   "lang.indian": "भारतीय भाषाएँ",
-  "lang.world": "अन्य भाषाएँ",
+  "lang.world": "दुनिया की भाषाएँ",
   "reading.worldHint": "Sarvam के अपने अनुवाद, आवाज़ें और वाणी-से-टेक्स्ट अंग्रेज़ी और भारतीय भाषाओं के लिए हैं। अन्य भाषाओं का अनुवाद चैट मॉडल करता है और आपके डिवाइस की आवाज़ पढ़कर सुनाती है।",
   "rotate.right": "दाईं ओर घुमाएँ",
   "rotate.left": "बाईं ओर घुमाएँ",
@@ -789,4 +786,11 @@ export default {
   "srch.set.sarvamHint": "Sarvam पर Google का Gemma एम्बेडिंग मॉडल: भारतीय भाषाओं सहित 100+ भाषाएँ, ₹2 प्रति 10 लाख टोकन (300 पेज की किताब ₹1 से काफ़ी कम)। आपकी Sarvam कुंजी इस्तेमाल होती है; किताब का टेक्स्ट Sarvam को भेजा जाता है।",
   "srch.set.needKey": "अपनी {name} कुंजी जोड़ें",
   "srch.price": "कीमत: {price} प्रति 10 लाख टोकन।",
+  "lang.how.browser": "आपका ब्राउज़र इसी डिवाइस पर ऐप का इस भाषा में अनुवाद कर सकता है: मुफ़्त, कुछ भी कहीं नहीं भेजा जाता। यह एक बार होता है और सहेजा जाता है।",
+  "lang.how.ai": "आपके AI मॉडल से एक बार अनुवाद होता है, फिर इसी डिवाइस पर सहेजा जाता है।",
+  "lang.how.none": "इस भाषा के लिए एक बार AI जोड़ें (या Chrome इस्तेमाल करें, जो डिवाइस पर अनुवाद करता है)। ऐप का एक बार अनुवाद होकर सहेजा जाता है।",
+  "lang.newStrings": "इस भाषा के अनुवाद के बाद जुड़े {n} नए वाक्यांश अभी अंग्रेज़ी में दिखते हैं।",
+  "lang.translate": "ऐप का अनुवाद करें",
+  "lang.downloading": "ब्राउज़र का अनुवादक मिल रहा है… {pct}%",
+  "lang.noEngine": "यहाँ इस भाषा के लिए कोई अनुवादक उपलब्ध नहीं है। AI जोड़ें और फिर कोशिश करें।",
 };

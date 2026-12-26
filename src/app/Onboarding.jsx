@@ -3,7 +3,7 @@
 // can be run again from Settings → About.
 import { useEffect, useState } from "react";
 import { getSettings, saveSettings } from "../config.js";
-import { currentLocale, setLocale, t } from "../i18n/index.js";
+import { t } from "../i18n/index.js";
 import { isDesktop } from "../platform.js";
 import * as C from "./connect.js";
 import { GitHubDialog } from "./Connect.jsx";
@@ -13,6 +13,7 @@ import { app, busy, useStore } from "./store.js";
 import { openAdd } from "./actions.js";
 import { Btn, Field, Icon } from "./ui.jsx";
 import { ProtectForm } from "./Vault.jsx";
+import { LanguagePicker } from "./LanguagePicker.jsx";
 import { isProtected } from "../storage/vault.js";
 
 const STEPS = ["welcome", "ai", "storage", "protect", "done"];
@@ -83,12 +84,6 @@ function KeyField({ value, onChange, label, keyUrl, keyHost }) {
 }
 
 function Welcome() {
-  const [lang, setLang] = useState(currentLocale());
-  const pick = async (code) => {
-    setLang(code);
-    update((n) => (n.appearance.uiLang = code));
-    await setLocale(code);
-  };
   return (
     <div className="ob-pane">
       <span className="ob-hero">
@@ -103,13 +98,7 @@ function Welcome() {
       </ul>
       <div className="ob-lang">
         <span className="field-label">{t("ob.welcome.lang")}</span>
-        <div className="seg" role="group" aria-label={t("ob.welcome.lang")}>
-          {[["en", "English"], ["hi", "हिन्दी"]].map(([c, name]) => (
-            <button key={c} type="button" className={lang === c ? "active" : ""} aria-pressed={lang === c} onClick={() => pick(c)}>
-              {name}
-            </button>
-          ))}
-        </div>
+        <LanguagePicker id="ob-lang" />
       </div>
     </div>
   );
