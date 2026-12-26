@@ -60,9 +60,7 @@ Non-secret defaults can be set at build time with `VITE_*` variables (see `.env.
 
 ## Look and feel
 
-- **Light, dark or system** theme, switchable from the top bar.
-- **Theme colours**: six primary/secondary pairs or your own two colours.
-- **Corners**: sharp, soft, rounded or pill, applied to buttons, cards and fields.
+- **One neutral look**, black on white or white on black, with **light, dark or system** mode switchable from the top bar. There are no colour themes to pick.
 - **Interface language**: English and Hindi are built in. Any other Indian language can be generated once with your AI provider (**Settings → Appearance → Generate with AI**) and is then saved on the device. Urdu, Kashmiri and Sindhi switch the layout to right-to-left.
 - **Phones and tablets**: on phones and portrait tablets the page fills the screen and the tools open as a bottom sheet from a labelled tab bar (drag the sheet down to close, up to expand). Selecting text with a long-press brings up the action bar. Dialogs and menus open as bottom sheets, and the library has a section switcher in place of the sidebar.
 - Motion respects the system's *reduce motion* setting.

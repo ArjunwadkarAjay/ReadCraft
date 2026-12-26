@@ -7,7 +7,6 @@ import { ai } from "../providers/index.js";
 import { UI_LANGS, currentLocale, generateLocale, hasLocale, isBuiltin, setLocale, t } from "../i18n/index.js";
 import { host, isDesktop, platformName } from "../platform.js";
 import { storageKind, local } from "../storage/local.js";
-import { CORNERS, PALETTES } from "../ui/theme.js";
 import { formatBytes, hue } from "../ui/dom.js";
 import { app, busy, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { useBusy, useSettings } from "./hooks.js";
@@ -29,7 +28,7 @@ const MODEL_HINTS = {
 };
 const VOICE_HINTS = { sarvam: SARVAM_VOICES, "openai-compatible": ["alloy", "nova", "shimmer", "echo", "onyx", "fable"] };
 const SECTIONS = [
-  ["appearance", "palette"],
+  ["appearance", "sun"],
   ["providers", "key"],
   ["features", "zap"],
   ["reading", "book"],
@@ -105,41 +104,6 @@ function Appearance() {
         </div>
       </section>
       <section className="group">
-        <h4>{t("appearance.colors")}</h4>
-        <div className="swatches" role="radiogroup" aria-label={t("appearance.colors")}>
-          {Object.entries(PALETTES).map(([id, [p, q]]) => (
-            <button key={id} role="radio" aria-checked={a.palette === id} className={`swatch${a.palette === id ? " active" : ""}`} data-palette={id} style={{ "--p": p, "--q": q }} data-tip={t(`palette.${id}`)} aria-label={t(`palette.${id}`)} onClick={() => set({ palette: id })}>
-              <span />
-            </button>
-          ))}
-          <button role="radio" aria-checked={a.palette === "custom"} className={`swatch custom${a.palette === "custom" ? " active" : ""}`} data-palette="custom" style={{ "--p": a.primary, "--q": a.secondary }} data-tip={t("palette.custom")} aria-label={t("palette.custom")} onClick={() => set({ palette: "custom" })}>
-            <span />
-          </button>
-        </div>
-        <div className={`color-pickers${a.palette === "custom" ? "" : " muted-block"}`}>
-          {["primary", "secondary"].map((k) => (
-            <label key={k} className="color-field">
-              <input type="color" data-color={k} value={a[k]} onChange={(e) => set({ [k]: e.target.value, palette: "custom" })} />
-              <span>{t(`appearance.${k}`)}</span>
-            </label>
-          ))}
-        </div>
-      </section>
-      <section className="group">
-        <h4>{t("appearance.corners")}</h4>
-        <div className="corner-tiles" role="radiogroup" aria-label={t("appearance.corners")}>
-          {Object.keys(CORNERS).map((c) => (
-            <button key={c} role="radio" aria-checked={a.corners === c} className={`corner-tile${a.corners === c ? " active" : ""}`} data-corners={c} style={{ "--rb": `${CORNERS[c].btn}px`, "--rc": `${CORNERS[c].m}px` }} onClick={() => set({ corners: c })}>
-              <span className="demo">
-                <i />
-                <b />
-              </span>
-              <span>{t(`corners.${c}`)}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-      <section className="group">
         <h4>{t("appearance.language")}</h4>
         <div className="row">
           <select data-uilang className="grow" value={lang} aria-label={t("appearance.language")} onChange={(e) => setLang(e.target.value)}>
@@ -152,22 +116,6 @@ function Appearance() {
           {!ready && <Btn icon="sparkles" iconSize={16} label={t("appearance.generate")} loading={generating} onClick={generate} />}
         </div>
         <small className="field-hint">{hint}</small>
-      </section>
-      <section className="group preview">
-        <h4>{t("appearance.preview")}</h4>
-        <div className="preview-card">
-          <div className="preview-head">
-            <Icon name="sparkles" size={18} />
-            <strong>{t("appearance.previewTitle")}</strong>
-            <span className="chip">{t("kind.summary")}</span>
-          </div>
-          <p>{t("appearance.previewText")}</p>
-          <div className="row">
-            <Btn className="primary" label={t("explain.page")} />
-            <Btn label={t("common.copy")} />
-            <input placeholder={t("ask.ph")} aria-label={t("ask.ph")} />
-          </div>
-        </div>
       </section>
     </>
   );

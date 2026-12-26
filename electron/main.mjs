@@ -2,7 +2,7 @@
 // (dist/app/) from a private app:// protocol and gives it file-based storage
 // through window.readcraftHost (see preload.cjs and docs/desktop.md).
 // No server: AI calls still go straight from the app to the user's providers.
-import { app, BrowserWindow, Menu, ipcMain, net, protocol, safeStorage, shell } from "electron";
+import { app, BrowserWindow, Menu, ipcMain, nativeTheme, net, protocol, safeStorage, shell } from "electron";
 import { createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import http from "node:http";
@@ -230,7 +230,7 @@ function createWindow() {
     minWidth: 380,
     minHeight: 520,
     title: "ReadCraft",
-    backgroundColor: "#f4f4f8",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(here, "preload.cjs"),

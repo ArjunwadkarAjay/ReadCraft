@@ -12,9 +12,7 @@ body.landing { overflow: auto; overflow-x: clip; height: auto; min-height: 100%;
 .l-links a:hover { background: var(--surface-3); color: var(--ink); }
 
 .l-hero { position: relative; isolation: isolate; overflow-x: clip; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 20px; padding: 88px 0 40px; }
-.l-hero .hero-aurora { inset: -10% 0 30%; opacity: 0.35; -webkit-mask-image: radial-gradient(closest-side, #000 35%, transparent); mask-image: radial-gradient(closest-side, #000 35%, transparent); }
-:root[data-mode="light"] .l-hero .hero-aurora { opacity: 0.22; }
-.l-hero .eyebrow { align-self: center; animation: fade-up var(--slow) var(--ease) both; }
+:root[data-mode="light"] .l-hero .eyebrow { align-self: center; animation: fade-up var(--slow) var(--ease) both; }
 .l-hero h1 { font-size: clamp(2.4rem, 6.4vw, 4.6rem); line-height: 1.02; letter-spacing: -0.04em; font-weight: 800; animation: fade-up var(--slow) var(--ease) 80ms both; }
 .l-lead { max-width: 680px; font-size: 1.15rem; line-height: 1.6; color: var(--ink-2); animation: fade-up var(--slow) var(--ease) 160ms both; }
 .l-cta { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; animation: fade-up var(--slow) var(--ease) 240ms both; }

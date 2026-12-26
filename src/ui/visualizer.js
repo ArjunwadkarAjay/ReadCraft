@@ -62,8 +62,8 @@ export class Visualizer {
       levels[i] += (target - levels[i]) * 0.18;
     }
     const style = getComputedStyle(canvas);
-    const c1 = style.getPropertyValue("--accent").trim() || "#0e7f76";
-    const c2 = style.getPropertyValue("--accent-2").trim() || "#7c3aed";
+    const c1 = style.getPropertyValue("--accent").trim() || "#171717";
+    const c2 = style.getPropertyValue("--accent-2").trim() || "#171717";
     ctx.clearRect(0, 0, w, h);
     const grad = ctx.createLinearGradient(0, 0, w, h);
     grad.addColorStop(0, c1);
