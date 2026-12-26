@@ -28,4 +28,10 @@ document.querySelectorAll(".l-section, .l-final").forEach((s) => io.observe(s));
     mine.classList.add("mine");
     mine.insertAdjacentHTML("beforeend", '<em class="l-dl-tag">This computer</em>');
   }
+  // ...and put the first-open steps for this computer first.
+  const step = os && document.querySelector(`.l-first [data-os="${os.startsWith("mac") ? "mac" : os === "win" ? "win" : "linux"}"]`);
+  if (step) {
+    step.classList.add("mine");
+    step.parentElement.prepend(step);
+  }
 }
