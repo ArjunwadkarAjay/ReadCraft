@@ -5,7 +5,6 @@ import { isLocked } from "../storage/vault.js";
 import { setLocale } from "../i18n/index.js";
 import { applyTheme } from "../ui/theme.js";
 import { initTooltips } from "../ui/tooltips.js";
-import { handleOAuthRedirect } from "../storage/auth.js";
 import { library, offerProtect, startSync } from "./actions.js";
 import { LockScreen } from "./Vault.jsx";
 
@@ -18,7 +17,6 @@ import { loadJobs } from "./jobs.js";
 
 async function boot() {
   // This window was only GitHub's sign-in popup: hand the code back and close.
-  if (handleOAuthRedirect()) return;
   applyTheme(getSettings().appearance);
   initTooltips();
   await setLocale(getSettings().appearance.uiLang);

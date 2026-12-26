@@ -205,8 +205,11 @@ async function githubToken({ clientId }) {
   if (!g?.access) return null;
   if (!g.exp || g.exp - Date.now() > 5 * 60_000) return { accessToken: g.access };
   if (!g.refresh) return null;
-  // Tokens from the device flow are renewed without the app secret.
-  const r = await postForm("https://github.com/login/oauth/access_token", { client_id: clientId, grant_type: "refresh_token", refresh_token: g.refresh });
+  // GitHub wants the app's client secret to renew a token, and the desktop app
+  // has none, so this normally fails and the user signs in again with a code.
+  // Turning off "Expire user authorization tokens" in the GitHub App avoids it
+  // (docs/sign-in-setup.md); this try covers apps where renewal is allowed.
+  const r = await postForm("https://github.com/login/oauth/access_token", { client_id: clientId, grant_type: "refresh_token", refresh_token: g.refresh }).catch(() => ({}));
   if (!r.access_token) return null;
   await writeAuth({ github: { access: r.access_token, refresh: r.refresh_token || g.refresh, exp: r.expires_in ? Date.now() + r.expires_in * 1000 : 0 } });
   return { accessToken: r.access_token };

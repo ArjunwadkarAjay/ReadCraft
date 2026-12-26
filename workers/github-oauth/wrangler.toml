@@ -1,9 +1,0 @@
-# Deploy: npx wrangler deploy   (from this folder)
-# Then:   npx wrangler secret put GITHUB_CLIENT_SECRET
-name = "readcraft-github-oauth"
-main = "index.js"
-compatibility_date = "2026-12-01"
-
-[vars]
-GITHUB_CLIENT_ID = ""          # your GitHub App's client ID
-ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:4173"  # add your site, e.g. https://you.github.io

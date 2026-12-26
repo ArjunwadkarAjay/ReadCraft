@@ -87,7 +87,7 @@ function defaults() {
       github: { account: null, repo: "", branch: "main", folder: "readcraft", method: "", token: "" },
     },
     // Self-hosting overrides for the sign-in apps; empty means "use the build's value".
-    oauth: { googleClientId: "", googleApiKey: "", googleAppId: "", googleDesktopClientId: "", googleDesktopClientSecret: "", githubClientId: "", githubAppSlug: "", githubTokenExchangeUrl: "" },
+    oauth: { googleClientId: "", googleApiKey: "", googleAppId: "", googleDesktopClientId: "", googleDesktopClientSecret: "", githubClientId: "", githubAppSlug: "" },
   };
 }
 
@@ -141,7 +141,6 @@ const BUILD_OAUTH = {
   googleDesktopClientSecret: env.VITE_GOOGLE_DESKTOP_CLIENT_SECRET || "",
   githubClientId: env.VITE_GITHUB_CLIENT_ID || "",
   githubAppSlug: env.VITE_GITHUB_APP_SLUG || "",
-  githubTokenExchangeUrl: env.VITE_GITHUB_TOKEN_EXCHANGE_URL || "",
 };
 export function oauthConfig(s = settings) {
   const out = { ...BUILD_OAUTH };

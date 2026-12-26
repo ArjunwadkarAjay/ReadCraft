@@ -267,11 +267,10 @@ export function GitHubDialog({ open, onClose }) {
 
       {step === "signin" && (
         <div className="gh-step">
-          {methods.includes("oauth") && <Btn className="primary lg block" id="gh-oauth" icon="github" label={t("conn.github.signin")} loading={loading} onClick={() => signIn("oauth")} />}
           {methods.includes("device") && <Btn className="primary lg block" id="gh-device" icon="github" label={t("conn.github.signin")} loading={loading} onClick={() => signIn("device")} />}
           {methods.length > 1 && <p className="or">{t("conn.or")}</p>}
           <Btn className={`${methods.length > 1 ? "ghost" : "primary lg"} block`} id="gh-use-token" icon="key" label={t("conn.github.useToken")} onClick={() => setStep("token")} />
-          {!methods.includes("oauth") && !isDesktop && <p className="field-hint">{t("conn.github.whyToken")}</p>}
+          {!isDesktop && <p className="field-hint">{t("conn.github.whyToken")}</p>}
           {error && <ErrorNote text={error} />}
         </div>
       )}
@@ -416,7 +415,6 @@ function Advanced() {
     ["googleDesktopClientSecret", "conn.adv.googleDesktopClientSecret"],
     ["githubClientId", "conn.adv.githubClientId"],
     ["githubAppSlug", "conn.adv.githubAppSlug"],
-    ["githubTokenExchangeUrl", "conn.adv.githubTokenExchangeUrl"],
   ];
   return (
     <details className="store-card adv" id="conn-advanced">

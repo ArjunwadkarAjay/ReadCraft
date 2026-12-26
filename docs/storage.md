@@ -2,47 +2,19 @@
 
 ReadCraft keeps the library on the device first and, when you connect Google Drive or
 GitHub, saves the same `readcraft/` tree there automatically. Users only click
-**Sign in**. For that to work, whoever hosts a copy of ReadCraft registers it once with
-Google and GitHub. This page is that one-time setup.
+**Sign in**. This page explains how connecting and syncing work for users.
 
-Every value below is public (client IDs, an API key restricted to your site, a URL). The
-only real secret, the GitHub App's client secret, lives in the token helper, never in
-the app. Put the values in **Settings → Secrets and variables → Actions → Variables** of
-your repo (the deploy workflows pass them to the build), in a local `.env` for
-`npm run dev`, or paste them in the app under **Settings → Storage & data → Advanced**.
-
-| Variable | What it is |
-| --- | --- |
-| `VITE_GOOGLE_CLIENT_ID` | Google OAuth client ID, type *Web application* |
-| `VITE_GOOGLE_API_KEY` | Google API key for the file picker and shared links |
-| `VITE_GOOGLE_APP_ID` | Google Cloud project **number** (lets the picker grant access) |
-| `VITE_GOOGLE_DESKTOP_CLIENT_ID` | Google OAuth client ID, type *Desktop app* (desktop build) |
-| `VITE_GOOGLE_DESKTOP_CLIENT_SECRET` | that client's secret. Google treats it as not confidential for installed apps |
-| `VITE_GITHUB_CLIENT_ID` | GitHub App client ID |
-| `VITE_GITHUB_APP_SLUG` | the app's name in its URL (`github.com/apps/<slug>`), for "give access to a repo" links |
-| `VITE_GITHUB_TOKEN_EXCHANGE_URL` | URL of the deployed token helper (website sign-in only) |
-
-Leave any of them empty and that sign-in is hidden or replaced by a fallback; the app
-still works on the device.
+**Setting up the sign-in (one time, for whoever hosts this copy): see
+[sign-in-setup.md](sign-in-setup.md).** Without it the app still works on the device,
+and GitHub can still be connected with an access token.
 
 ## Google Drive
 
-1. In [Google Cloud console](https://console.cloud.google.com/) create a project and
-   enable the **Google Drive API** and the **Google Picker API**.
-2. **OAuth consent screen**: External, add the scope
-   `https://www.googleapis.com/auth/drive.file`. It is a *non-sensitive* scope, so the app
-   can be published without Google's verification review.
-3. **Credentials → Create OAuth client ID → Web application**. Authorized JavaScript
-   origins: your site (e.g. `https://you.github.io`) and `http://localhost:5173`,
-   `http://localhost:4173` for development. No redirect URIs are needed. →
-   `VITE_GOOGLE_CLIENT_ID`.
-4. **Credentials → Create API key**. Restrict it to *HTTP referrers* (your site and
-   localhost) and to the Drive and Picker APIs. → `VITE_GOOGLE_API_KEY`.
-5. The **project number** (Dashboard → Project info) → `VITE_GOOGLE_APP_ID`.
-6. For the desktop app: **Create OAuth client ID → Desktop app** →
-   `VITE_GOOGLE_DESKTOP_CLIENT_ID` and `VITE_GOOGLE_DESKTOP_CLIENT_SECRET`. The desktop
-   app signs in through the system browser with a loopback redirect and PKCE, and keeps
-   the refresh token encrypted with the OS keychain (`safeStorage`).
+- **Website**: *Sign in with Google* opens Google's own consent popup (Google Identity
+  Services). The app gets a one-hour token for the `drive.file` permission and reads
+  and writes the files itself.
+- **Desktop**: the system browser opens Google's sign-in; the refresh token is kept
+  encrypted by the OS.
 
 ### What `drive.file` means for users
 
@@ -60,51 +32,17 @@ Google's picker. It cannot list the rest of the Drive. So:
 ## GitHub
 
 GitHub sign-in uses a **GitHub App** (not an OAuth App): users choose which repositories
-it may touch, and tokens are short-lived.
-
-1. **Settings → Developer settings → GitHub Apps → New GitHub App.**
-   - Homepage URL: your site.
-   - **Callback URLs**: the app page, e.g. `https://you.github.io/ReadCraft/app/`, plus
-     `http://localhost:5173/app/` for development.
-   - Tick **Request user authorization (OAuth) during installation** and
-     **Enable Device Flow** (the desktop app uses it).
-   - Webhook: off.
-   - **Repository permissions**: *Contents: Read and write*, *Administration: Read and
-     write* (only to create the library repo; leave it out if users should create it
-     themselves), *Metadata: Read*.
-   - Where can it be installed: *Any account*.
-2. Note the **Client ID** → `VITE_GITHUB_CLIENT_ID`, and the slug → `VITE_GITHUB_APP_SLUG`.
-   Generate a **client secret** for the next step.
-3. Deploy the token helper (needed for the website only; GitHub's token endpoint can't be
-   called from a web page):
-
-   ```bash
-   cd workers/github-oauth
-   ```
-
-   Edit `wrangler.toml`: set `GITHUB_CLIENT_ID` and add your site to `ALLOWED_ORIGINS`. Then:
-
-   ```bash
-   npx wrangler deploy
-   ```
-
-   ```bash
-   npx wrangler secret put GITHUB_CLIENT_SECRET
-   ```
-
-   The printed URL → `VITE_GITHUB_TOKEN_EXCHANGE_URL`. The worker stores and logs
-   nothing; it only adds the client secret to the code exchange and token refresh, and
-   accepts redirects only to the allowed sites.
+it may touch.
 
 ### How users connect
 
-- **Website**: *Sign in with GitHub* opens GitHub in a popup (PKCE); the helper finishes
-  it. Tokens last 8 hours and are refreshed automatically.
 - **Desktop**: *Sign in with GitHub* shows a short code and opens github.com/login/device
-  (device flow, no secret needed). Tokens are stored encrypted on the computer.
-- **Fallback, anywhere**: *Use an access token* opens GitHub's fine-grained token page
-  already filled in (name, one-year expiry, *Contents* and *Administration* write). The
-  user picks the repository and pastes the token.
+  (device flow, no client secret). The token is stored encrypted on the computer.
+- **Website**: GitHub's sign-in endpoints don't allow calls from web pages, and ReadCraft
+  has no server to finish a sign-in, so the website connects with a token: *Use an
+  access token* opens GitHub's fine-grained token page already filled in (name, one-year
+  expiry, *Contents* and *Administration* write). The user picks the repository and
+  pastes the token. It's kept in that browser only (encrypted when a passphrase is set).
 
 Then they pick a repository from the list, or **Create** a new private one
 (`readcraft-library` by default). If the app wasn't granted the repository, the dialog

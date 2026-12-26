@@ -39,11 +39,11 @@ Make folders inside any section and move items with drag and drop (desktop) or t
   **Settings → Storage & data** shows usage, can ask the browser to keep the data persistent, and offers **Export backup / Import backup** (API keys are never included) plus **Delete all local data**.
 - **Connect Google Drive or GitHub** (Settings → Storage & data) by signing in. No keys to copy:
   - **Google Drive**: *Sign in with Google*. ReadCraft makes a `readcraft` folder in your Drive and keeps the tree above in it, so you can browse it in Drive too. It asks only for the `drive.file` permission: it sees that folder and files you pick, never the rest of your Drive. **Add → Drive → Choose from Google Drive** picks PDFs from anywhere in your Drive (Google copies them into the library, nothing is uploaded from your device). **Change location** moves the folder.
-  - **GitHub**: *Sign in with GitHub*, then pick a repository or let ReadCraft create a private one. The tree goes in a folder of the repo (`readcraft/` by default) and each save is one commit. Without the sign-in helper, the same dialog walks you through a pre-filled fine-grained token instead.
+  - **GitHub**: in the desktop app, *Sign in with GitHub* shows a short code to enter on github.com (device flow); on the website, the dialog walks you through a pre-filled fine-grained access token, because GitHub's sign-in can't finish in a web page without a server. Then pick a repository or let ReadCraft create a private one. The tree goes in a folder of the repo (`readcraft/` by default) and each save is one commit.
 - Once connected, every change (a new book, a note, a summary, a translation, a story, a new folder, a move) is saved to its folder **automatically** a few seconds later. Moves are moves (the PDF isn't uploaded again) and deletes go to Drive's trash or a commit. The top bar shows the state: *Saving…*, *Saved*, or *Sign in again*.
 - On another device, connect the same account and location: the folders, books, notes, translations and stories come back, and PDFs download when you open them. Folders and PDFs you add directly in the repo (or in ReadCraft's Drive folder) show up too.
 
-Setting up sign-in for your own copy of ReadCraft (Google Cloud client, GitHub App, the small token helper) is in [`docs/storage.md`](docs/storage.md).
+Setting up the sign-in credentials (Google Cloud project and clients, GitHub App) step by step: [`docs/sign-in-setup.md`](docs/sign-in-setup.md). How connecting and syncing work: [`docs/storage.md`](docs/storage.md). There is no server: users sign in on Google's and GitHub's own screens and everything stays on their device or in their own Drive or repository.
 
 ## Providers are swappable
 
@@ -128,7 +128,7 @@ The workflow also tries to turn Pages on itself; if the first run fails at *conf
 with "Not Found", Pages is still off: do the setup above and re-run.
 The site is then served at `https://<owner>.github.io/ReadCraft/`, with the app at `/ReadCraft/app/`. This repo's copy is live at <https://arjunwadkarajay.github.io/ReadCraft/>.
 
-Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, sign-in, sync engine, `remote/` Drive and GitHub, backups), `workers/` (GitHub sign-in helper), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).
+Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, sign-in, sync engine, `remote/` Drive and GitHub, backups), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).
 
 ## Third-party code
 
