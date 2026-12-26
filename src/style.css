@@ -1276,3 +1276,27 @@ dialog.modal.jobs-dialog[open] { display: flex; }
   .bd-dialog .modal-head { flex-wrap: wrap; }
 }
 .bd-dialog .modal-head > .seg { flex: none; flex-direction: row; gap: 2px; }
+
+/* ==========================================================================
+   Headers with a close button: the close button always has its own column
+   and never gets pushed out. Middle content shrinks (selects truncate) and
+   the title keeps its natural size.
+   ========================================================================== */
+.panel-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+.panel-head h2 { flex: none; white-space: nowrap; }
+.panel-prefs { min-width: 0; justify-content: flex-end; }
+.panel-prefs .chip-select { min-width: 0; flex: 0 1 auto; max-width: 100%; }
+.chip-select { min-width: 0; max-width: 100%; }
+.chip-select select { min-width: 0; max-width: 100%; width: auto; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.chip-select > svg { flex: none; }
+#panel-close, .modal-head > .icon-btn:last-child, .settings-head > .icon-btn:last-child, .talk-head > .icon-btn:last-child { flex: none; }
+.modal-head > div, .settings-head > div { min-width: 0; }
+.modal-head h2, .modal-head .field-hint, .talk-head small { overflow-wrap: anywhere; }
+.talk-head { min-width: 0; }
+.talk-head > div { min-width: 0; flex: 0 1 auto; }
+.talk-lang { min-width: 0; flex: 0 1 auto; text-overflow: ellipsis; }
+/* phones: the sheet header stays one row; chips share what's left */
+@media (max-width: 760px) and (min-height: 501px), (max-width: 1100px) and (orientation: portrait) {
+  .panel-head { flex-wrap: nowrap; padding-right: 8px; }
+  .panel-prefs { gap: 4px; }
+}

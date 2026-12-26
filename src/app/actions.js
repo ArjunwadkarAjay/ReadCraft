@@ -639,7 +639,9 @@ export function displayLang(code) {
   if (code === "auto") return t("lang.auto");
   try {
     const base = code.split("-")[0];
-    const name = new Intl.DisplayNames([currentLocale()], { type: "language" }).of(base);
+    // Chinese needs its script (Simplified / Traditional) to tell the two apart.
+    const tag = base === "zh" ? (code === "zh-TW" ? "zh-Hant" : "zh-Hans") : base;
+    const name = new Intl.DisplayNames([currentLocale()], { type: "language" }).of(tag);
     if (name && name !== base) return name;
   } catch {}
   return langName(code);
