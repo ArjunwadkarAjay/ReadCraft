@@ -140,7 +140,7 @@ export async function openBook(book, bytes) {
   if (S().book?.id !== book.id) book = (await local.getBook(book.id)) || book;
   stopListening();
   book.openedAt = Date.now();
-  app.set({ book, chat: [], talk: [], talkOpen: false, annot: null, pendingNotes: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
+  app.set({ book, chat: book.chat || [], talk: book.talk || [], talkOpen: false, annot: null, pendingNotes: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
   document.title = `${book.title} · ReadCraft`;
   showView("reader");
   await viewer.open(bytes);
@@ -365,6 +365,19 @@ export async function runListen(text, { continuePages = prefs().autoContinue, la
 }
 
 // ---------- Ask ----------
+// Ask and Talk conversations are kept with the book (finished messages only).
+function keepChats() {
+  const b = S().book;
+  if (!b) return;
+  b.chat = S().chat.filter((m) => !m.pending && !m.error).map(({ role, content, question, page }) => ({ role, content, ...(question ? { question, page } : {}) }));
+  b.talk = S().talk.filter((m) => !m.pending && !m.error && m.text).map(({ pending, ...m }) => m);
+  persistSoon();
+}
+export function clearChat(which) {
+  app.set(which === "talk" ? { talk: [] } : { chat: [] });
+  keepChats();
+}
+
 // ---------- Talk to the book ----------
 // Pages most related to what the reader said (plain word overlap), plus the
 // page they're on. Page text is read once and cached by the viewer.
@@ -407,6 +420,7 @@ export async function talkToBook(message, { lang = prefs().targetLang } = {}) {
       await ai.chat(talkMessages({ message: m, passages, knowledge: knowledgeAsText(S().book, { max: 1500 }), history, lang, bookTitle: title(), page, numPages: viewer.numPages })),
     );
     replace({ role: "book", text, page, question: m, lang, at: Date.now() });
+    keepChats();
     return text;
   } catch (e) {
     replace({ role: "book", error: e.message });
@@ -428,6 +442,7 @@ export async function askQuestion(question) {
       askMessages({ question: q, pageText: await viewer.getPageText(viewer.currentPage), knowledge: knowledgeAsText(S().book, { max: 3000 }), history, lang: prefs().targetLang, bookTitle: title(), page: viewer.currentPage }),
     );
     replace({ role: "assistant", content: answer, question: q, page: viewer.currentPage });
+    keepChats();
     return answer;
   } catch (e) {
     replace({ role: "assistant", error: e.message });

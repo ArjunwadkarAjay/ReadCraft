@@ -7,6 +7,7 @@ import { hue, timeAgo } from "../ui/dom.js";
 import { app, ask, busy, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { deleteItem, library, openAdd, openBookById, openItem, openSettings } from "./actions.js";
 import { openJobs } from "./Jobs.jsx";
+import { openBookData } from "./BookData.jsx";
 import { Btn, Cover, Empty, Icon, IconBtn } from "./ui.jsx";
 
 const KIND_ICON = { book: "book", knowledge: "bookmark", translation: "languages", story: "film" };
@@ -148,7 +149,13 @@ function ItemCard({ item, index }) {
     openMenu(anchor, [
       { icon: "eye", label: t("common.open"), action: open },
       { icon: "move", label: t("lib.moveTo"), action: () => moveMenu(anchor, item) },
-      ...(item.kind === "book" ? [{ icon: "layers", label: t("job.runOnBook"), action: () => busy(() => openBookById(item.book.id)).then(() => openJobs({}), () => {}) }] : []),
+      ...(item.kind === "book"
+        ? [
+            { icon: "layers", label: t("job.runOnBook"), action: () => busy(() => openBookById(item.book.id)).then(() => openJobs({}), () => {}) },
+            { icon: "download", label: t("bd.menuExport"), action: () => openBookData("export", item.book.id) },
+            { icon: "upload", label: t("bd.menuImport"), action: () => openBookData("import", item.book.id) },
+          ]
+        : []),
       { sep: true },
       {
         icon: "trash",

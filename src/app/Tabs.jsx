@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LANGUAGES, getSettings } from "../config.js";
 import { isConfigured } from "../providers/index.js";
-import { download, slugify, toJson, toMarkdown } from "../features/knowledge.js";
+import { toMarkdown } from "../features/knowledge.js";
 import { connected } from "../storage/sync.js";
 import { t } from "../i18n/index.js";
 import { stripMd } from "../ui/dom.js";
@@ -14,6 +14,7 @@ import { STORY_STYLES, displayLang, viewer } from "./actions.js";
 import { Btn, Empty, ErrorBox, Icon, IconBtn, Markdown, Skeleton, Switch } from "./ui.jsx";
 import { StoryPlayer } from "./StoryPlayer.jsx";
 import { openJobs } from "./Jobs.jsx";
+import { openBookData } from "./BookData.jsx";
 
 const fix = () => A.openSettings("providers");
 const quiet = (p) => p?.catch?.(() => {});
@@ -246,6 +247,12 @@ export function AskTab() {
         </span>
         <Icon name="chevronRight" size={18} />
       </button>
+      {chat.length > 0 && (
+        <button type="button" className="btn ghost sm chat-clear" id="chat-clear" onClick={() => A.clearChat("ask")}>
+          <Icon name="trash" size={14} />
+          {t("ask.clear")}
+        </button>
+      )}
       <div className="chat-log" id="chat-log" ref={log} aria-live="polite">
         {!chat.length && (
           <Empty icon="chat">
@@ -395,8 +402,8 @@ export function KnowledgeTab() {
       { icon: "wand", label: t("job.menuRewrite"), action: () => openJobs({ kind: "rewrite" }) },
       { icon: "layers", label: t("job.title"), action: () => openJobs() },
       { sep: true },
-      { icon: "download", label: t("kb.exportMd"), action: () => download(`${slugify(book.title)}.knowledge.md`, toMarkdown(book), "text/markdown") },
-      { icon: "download", label: t("kb.exportJson"), action: () => download(`${slugify(book.title)}.knowledge.json`, toJson(book), "application/json") },
+      { icon: "download", label: t("bd.menuExport"), action: () => openBookData("export") },
+      { icon: "upload", label: t("bd.menuImport"), action: () => openBookData("import") },
       { sep: true },
       connected()
         ? { icon: st.target === "github" ? "github" : "cloud", label: t("kb.syncNow", { target: st.target === "github" ? "GitHub" : "Google Drive" }), action: () => quiet(busy(() => A.syncTo())) }

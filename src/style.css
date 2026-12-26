@@ -1242,7 +1242,9 @@ dialog.modal.jobs-dialog[open] { display: flex; }
 @media (max-width: 760px) {
   dialog.modal.jobs-dialog { height: 92dvh; }
   .job-form, .job-list-wrap, .job-results { padding: 4px 16px 16px; }
-  .job-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* 3 per row; a shorter last row sits in the middle */
+  .job-kinds { display: flex; flex-wrap: wrap; justify-content: center; }
+  .job-kinds button { flex: 0 0 calc((100% - 16px) / 3); }
   .job-foot { padding-inline: 16px; flex-wrap: wrap; }
   .job-foot small { flex-basis: 100%; }
   .job-foot .btn { flex: 1; }
@@ -1253,3 +1255,24 @@ dialog.modal.jobs-dialog[open] { display: flex; }
   dialog.modal.jobs-dialog { width: min(760px, calc(100vw - 16px)); height: calc(100dvh - 16px); }
   .job-kinds button { flex-direction: row; justify-content: center; padding: 8px 4px; }
 }
+
+/* ---------- a book's data: export / import ---------- */
+.bd-dialog .modal-head { align-items: center; }
+.bd-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 24px 18px; display: flex; flex-direction: column; gap: 16px; }
+.bd-parts-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.bd-parts ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.bd-part { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r-m); cursor: pointer; transition: border-color var(--fast), background var(--fast); }
+.bd-part:has(input:checked) { border-color: var(--ink); background: var(--surface-2); }
+.bd-part.empty { opacity: 0.5; cursor: default; }
+.bd-icon { width: 30px; height: 30px; border-radius: var(--r-s); display: grid; place-items: center; background: var(--surface-3); color: var(--ink-2); flex: none; }
+.bd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.bd-text small { color: var(--muted); font-size: 0.8rem; }
+.bd-count { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--ink-2); min-width: 2ch; text-align: end; }
+.bd-drop { padding: 22px 16px; gap: 6px; width: 100%; background: transparent; font: inherit; color: var(--ink); }
+.bd-warn { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: var(--r-s); background: color-mix(in srgb, #f5a524 14%, transparent); color: var(--ink-2); font-size: 0.86rem; }
+.chat-clear { align-self: flex-end; gap: 6px; margin-bottom: -6px; }
+@media (max-width: 760px) {
+  .bd-body { padding: 4px 16px 16px; }
+  .bd-dialog .modal-head { flex-wrap: wrap; }
+}
+.bd-dialog .modal-head > .seg { flex: none; flex-direction: row; gap: 2px; }

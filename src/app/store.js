@@ -44,7 +44,8 @@ export const app = createStore({
   talk: [], // talk to the book: [{ role: "user"|"book", text, pending?, error?, page? }]
   talkOpen: false,
   jobs: [], // work over many pages, see jobs.js
-  jobsOpen: false, // the Jobs dialog: false | { view: "list" | "new" | "result", draft?, id? }
+  jobsOpen: false,
+  bookData: null, // export/import a book's data: { mode: "export" | "import", bookId } // the Jobs dialog: false | { view: "list" | "new" | "result", draft?, id? }
   listening: false,
   listenStatus: "",
   listenError: "",

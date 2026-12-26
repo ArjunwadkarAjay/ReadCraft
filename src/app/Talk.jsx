@@ -6,7 +6,7 @@ import { ai, isConfigured } from "../providers/index.js";
 import { listen, voiceInputAvailable } from "../features/voiceInput.js";
 import { t } from "../i18n/index.js";
 import { app, toast, useStore } from "./store.js";
-import { addNote, openSettings, talkToBook } from "./actions.js";
+import { addNote, clearChat, openSettings, talkToBook } from "./actions.js";
 import { Modal } from "./Overlays.jsx";
 import { Icon, IconBtn } from "./ui.jsx";
 
@@ -136,6 +136,7 @@ export function TalkDialog() {
             </option>
           ))}
         </select>
+        {talk.length > 0 && <IconBtn icon="trash" id="talk-clear" tip={t("ask.clear")} onClick={() => (stopVoice(), clearChat("talk"))} />}
         <IconBtn icon="x" tip={t("common.close")} onClick={close} />
       </header>
 
