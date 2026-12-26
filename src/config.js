@@ -59,7 +59,7 @@ function defaults() {
     },
     fallbackChatModel: env.VITE_OPENAI_MODEL || "openai/gpt-4o-mini",
     reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true },
-    appearance: { mode: "system", palette: "iris", primary: "#6d5efc", secondary: "#c026d3", corners: "rounded", uiLang: "en" },
+    appearance: { mode: "system", palette: "enchanted", primary: "#0e7f76", secondary: "#7c3aed", corners: "rounded", uiLang: "en", themeV2: true },
     storage: {
       // The library always lives on this device first (IndexedDB, or files on desktop).
       // `target` adds a connected home for it: everything is saved there automatically,
@@ -96,6 +96,11 @@ function load() {
 // Earlier versions stored a pasted repo + token and Drive keys; keep a working
 // GitHub token connection, drop the rest (Drive now uses sign-in).
 function migrate(s) {
+  // The default theme changed from Iris to Enchanted (once; Iris stays available).
+  if (!s.appearance.themeV2) {
+    if (s.appearance.palette === "iris") s.appearance.palette = "enchanted";
+    s.appearance.themeV2 = true;
+  }
   const g = s.storage.github;
   if (g.repo && g.token && !g.method) Object.assign(g, { method: "token" });
   for (const k of ["apiKey", "clientId", "folderId"]) delete s.storage.gdrive[k];

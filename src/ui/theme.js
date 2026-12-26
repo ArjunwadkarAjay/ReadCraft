@@ -1,5 +1,7 @@
 // Theme engine: light/dark/system mode, a primary+secondary colour pair, and corner style.
 export const PALETTES = {
+  // Default: deep teal into violet, like ink turning to light.
+  enchanted: ["#0e7f76", "#7c3aed"],
   iris: ["#6d5efc", "#c026d3"],
   ocean: ["#0284c7", "#6366f1"],
   forest: ["#059669", "#0ea5e9"],
@@ -35,7 +37,7 @@ export function resolvedMode(a = current) {
 export function applyTheme(a) {
   current = a;
   const root = document.documentElement;
-  const [p, s] = a.palette === "custom" ? [a.primary, a.secondary] : PALETTES[a.palette] || PALETTES.iris;
+  const [p, s] = a.palette === "custom" ? [a.primary, a.secondary] : PALETTES[a.palette] || PALETTES.enchanted;
   const c = CORNERS[a.corners] || CORNERS.rounded;
   root.dataset.mode = resolvedMode(a);
   root.dataset.corners = a.corners;

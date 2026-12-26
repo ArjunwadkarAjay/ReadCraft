@@ -29,9 +29,9 @@ body.landing { overflow: auto; overflow-x: clip; height: auto; min-height: 100%;
 .l-dim { color: #8a8c99; }
 .l-mock-bar { position: absolute; top: 12px; left: 44px; display: flex; gap: 4px; padding: 6px; border-radius: var(--r-btn); background: var(--surface); color: var(--ink-2); border: 1px solid var(--line-2); box-shadow: var(--shadow); }
 .l-mock-bar svg { width: 30px; height: 30px; padding: 7px; border-radius: var(--r-s); }
-.l-mock-bar svg:first-child { background: var(--accent-soft); color: var(--accent); }
+.l-mock-bar svg:first-child { background: var(--accent-soft); color: var(--accent-text); }
 .l-mock-card { position: absolute; right: 0; bottom: 18px; width: 46%; text-align: left; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-m); box-shadow: var(--shadow-l); padding: 18px; display: flex; flex-direction: column; gap: 8px; animation: float 6s ease-in-out infinite; }
-.l-mock-card small { display: inline-flex; gap: 6px; align-items: center; color: var(--accent); font-weight: 650; font-size: 0.8rem; }
+.l-mock-card small { display: inline-flex; gap: 6px; align-items: center; color: var(--accent-text); font-weight: 650; font-size: 0.8rem; }
 .l-mock-card p { font-size: 1rem; line-height: 1.6; }
 
 .l-section { padding: 72px 0 24px; display: flex; flex-direction: column; gap: 28px; opacity: 0; transform: translateY(18px); transition: opacity 600ms var(--ease), transform 600ms var(--ease); }
@@ -40,7 +40,7 @@ body.landing { overflow: auto; overflow-x: clip; height: auto; min-height: 100%;
 .l-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .l-grid article { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: 24px; display: flex; flex-direction: column; gap: 10px; transition: transform var(--med) var(--ease), box-shadow var(--med), border-color var(--fast); }
 .l-grid article:hover { transform: translateY(-4px); box-shadow: var(--shadow); border-color: var(--line-2); }
-.l-grid article svg { width: 44px; height: 44px; padding: 11px; border-radius: var(--r-s); background: var(--accent-soft); color: var(--accent); }
+.l-grid article svg { width: 44px; height: 44px; padding: 11px; border-radius: var(--r-s); background: var(--accent-soft); color: var(--accent-text); }
 .l-grid h3, .l-steps h3 { font-size: 1.05rem; }
 .l-grid p, .l-steps p, .l-split p { color: var(--ink-2); line-height: 1.6; }
 

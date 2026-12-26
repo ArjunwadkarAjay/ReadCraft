@@ -179,6 +179,14 @@ function Disconnect() {
   );
 }
 
+const NEW = "\u0000new";
+const ErrorNote = ({ text }) => (
+  <p className="form-error" role="alert" id="gh-error">
+    <Icon name="alert" size={16} />
+    <span>{text}</span>
+  </p>
+);
+
 // Sign in to GitHub, then choose or create the repository.
 function GitHubDialog({ open, onClose }) {
   const methods = C.setupState().github;
@@ -223,7 +231,7 @@ function GitHubDialog({ open, onClose }) {
     const list = await listWritableRepos(await githubToken()).catch((e) => (setError(e.message), []));
     setRepos(list);
     const current = getSettings().storage.github.repo;
-    setPick(current && list.some((r) => r.fullName === current) ? current : list.find((r) => /readcraft/i.test(r.fullName))?.fullName || "");
+    setPick(current && list.some((r) => r.fullName === current) ? current : list.find((r) => /readcraft/i.test(r.fullName))?.fullName || NEW);
   }
   const signedIn = async (user) => {
     setAccount({ login: user.login, name: user.name || "", avatar: user.avatar_url });
@@ -264,11 +272,13 @@ function GitHubDialog({ open, onClose }) {
           {methods.length > 1 && <p className="or">{t("conn.or")}</p>}
           <Btn className={`${methods.length > 1 ? "ghost" : "primary lg"} block`} id="gh-use-token" icon="key" label={t("conn.github.useToken")} onClick={() => setStep("token")} />
           {!methods.includes("oauth") && !isDesktop && <p className="field-hint">{t("conn.github.whyToken")}</p>}
+          {error && <ErrorNote text={error} />}
         </div>
       )}
 
       {step === "token" && (
-        <form className="gh-step" onSubmit={(e) => (e.preventDefault(), attempt(async () => signedIn(await C.signInGitHub("token", { token }))))}>
+        <form className="gh-form" onSubmit={(e) => (e.preventDefault(), attempt(async () => signedIn(await C.signInGitHub("token", { token }))))}>
+          <div className="gh-step">
           <ol className="steps">
             <li>
               {t("conn.token.s1")}{" "}
@@ -283,11 +293,12 @@ function GitHubDialog({ open, onClose }) {
           <Field label={t("store.token")}>
             <input id="gh-token" type="password" autoComplete="off" spellCheck={false} placeholder="github_pat_…" value={token} onChange={(e) => setToken(e.target.value)} required />
           </Field>
-          <div className="row">
-            <Btn className="ghost" label={t("common.back")} onClick={() => setStep("signin")} />
-            <span className="spacer" />
-            <Btn type="submit" className="primary" id="gh-token-ok" label={t("conn.continue")} loading={loading} />
+          {error && <ErrorNote text={error} />}
           </div>
+          <footer className="modal-foot">
+            <Btn className="ghost" icon="chevronLeft" iconSize={16} label={t("common.back")} onClick={() => (setError(""), setStep("signin"))} />
+            <Btn type="submit" className="primary" id="gh-token-ok" label={t("conn.continue")} loading={loading} />
+          </footer>
         </form>
       )}
 
@@ -306,69 +317,84 @@ function GitHubDialog({ open, onClose }) {
           ) : (
             <p className="field-hint">{t("conn.device.starting")}</p>
           )}
+          {error && <ErrorNote text={error} />}
         </div>
       )}
 
       {step === "repo" && (
-        <div className="gh-step">
-          {account && <Account photo={account.avatar} name={account.name || account.login} sub={`@${account.login}`} />}
-          <div className="repo-search row">
-            <input className="grow" id="repo-filter" type="search" placeholder={t("conn.repo.search")} aria-label={t("conn.repo.search")} value={filter} onChange={(e) => setFilter(e.target.value)} />
-            <IconBtn icon="refresh" tip={t("conn.repo.refresh")} onClick={() => quiet(loadRepos())} />
-          </div>
-          <div className="repo-list" id="repo-list" role="radiogroup" aria-label={t("conn.repo.choose")}>
-            {repos === null && <p className="field-hint">{t("conn.repo.loading")}</p>}
-            {repos && !shown.length && <p className="field-hint">{t("conn.repo.none")}</p>}
-            {shown.map((r) => (
-              <label key={r.fullName} className={`repo${pick === r.fullName ? " on" : ""}`}>
-                <input type="radio" name="repo" value={r.fullName} checked={pick === r.fullName} onChange={() => setPick(r.fullName)} />
-                <Icon name={r.private ? "shield" : "globe"} size={16} />
-                <span>{r.fullName}</span>
-                <small>{r.private ? t("conn.repo.private") : t("conn.repo.public")}</small>
+        <form
+          className="gh-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (pick !== NEW) return finish(pick, repos.find((r) => r.fullName === pick)?.defaultBranch);
+            attempt(async () => {
+              try {
+                const r = await C.createLibraryRepo(newName);
+                onClose();
+                await busy(() => C.chooseRepo({ repo: r.fullName, branch: r.defaultBranch, folder, account }));
+              } catch (err) {
+                if (err.status === 403 || err.status === 404) throw new Error(t("conn.repo.createDenied"));
+                throw err;
+              }
+            });
+          }}
+        >
+          <div className="gh-step">
+            {account && <Account photo={account.avatar} name={account.name || account.login} sub={`@${account.login}`} />}
+            <fieldset className="gh-group">
+              <legend className="field-label">{t("conn.repo.choose")}</legend>
+              <div className="row">
+                <input className="grow" id="repo-filter" type="search" placeholder={t("conn.repo.search")} aria-label={t("conn.repo.search")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+                <IconBtn icon="refresh" tip={t("conn.repo.refresh")} onClick={() => quiet(loadRepos())} />
+              </div>
+              <div className="repo-list" id="repo-list" role="radiogroup" aria-label={t("conn.repo.choose")}>
+                {repos === null && <p className="repo-empty">{t("conn.repo.loading")}</p>}
+                {repos && !repos.length && <p className="repo-empty">{t("conn.repo.none")}</p>}
+                {repos && repos.length > 0 && !shown.length && <p className="repo-empty">{t("conn.repo.noMatch")}</p>}
+                {shown.map((r) => (
+                  <label key={r.fullName} className={`repo${pick === r.fullName ? " on" : ""}`}>
+                    <input type="radio" name="repo" value={r.fullName} checked={pick === r.fullName} onChange={() => setPick(r.fullName)} />
+                    <Icon name={r.private ? "shield" : "globe"} size={16} />
+                    <span>{r.fullName}</span>
+                    <small>{r.private ? t("conn.repo.private") : t("conn.repo.public")}</small>
+                  </label>
+                ))}
+              </div>
+              <label className={`repo new${pick === NEW ? " on" : ""}`} id="repo-new">
+                <input type="radio" name="repo" value={NEW} checked={pick === NEW} onChange={() => setPick(NEW)} />
+                <Icon name="plus" size={16} />
+                <span>{t("conn.repo.new")}</span>
               </label>
-            ))}
+              {pick === NEW && (
+                <div className="new-repo">
+                  <input id="repo-new-name" value={newName} onChange={(e) => setNewName(e.target.value.replace(/[^\w.-]/g, "-"))} aria-label={t("conn.repo.newName")} required />
+                  <p className="field-hint">
+                    {t("conn.repo.newHint")}{" "}
+                    <a href={`https://github.com/new?name=${encodeURIComponent(newName)}&visibility=private`} target="_blank" rel="noopener">
+                      {t("conn.repo.onGitHub")}
+                    </a>
+                  </p>
+                </div>
+              )}
+              {install && (
+                <p className="field-hint">
+                  {t("conn.repo.missing")}{" "}
+                  <a href={install} target="_blank" rel="noopener">
+                    {t("conn.repo.install")}
+                  </a>
+                </p>
+              )}
+            </fieldset>
+            <Field label={t("conn.repo.folder")} hint={t("conn.repo.folderHint")}>
+              <input id="repo-folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
+            </Field>
+            {error && <ErrorNote text={error} />}
           </div>
-          {install && <p className="field-hint">{t("conn.repo.missing")} <a href={install} target="_blank" rel="noopener">{t("conn.repo.install")}</a></p>}
-          <Field label={t("conn.repo.folder")} hint={t("conn.repo.folderHint")}>
-            <input id="repo-folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
-          </Field>
-          <div className="row">
-            <span className="spacer" />
-            <Btn className="primary" id="repo-use" label={t("conn.repo.use")} disabled={!pick} loading={loading} onClick={() => finish(pick, repos.find((r) => r.fullName === pick)?.defaultBranch)} />
-          </div>
-          <div className="new-repo">
-            <strong>{t("conn.repo.new")}</strong>
-            <form
-              className="row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                attempt(async () => {
-                  try {
-                    const r = await C.createLibraryRepo(newName);
-                    await finish(r.fullName, r.defaultBranch);
-                  } catch (err) {
-                    if (err.status === 403 || err.status === 404) throw new Error(t("conn.repo.createDenied"));
-                    throw err;
-                  }
-                });
-              }}
-            >
-              <input className="grow" id="repo-new-name" value={newName} onChange={(e) => setNewName(e.target.value.replace(/[^\w.-]/g, "-"))} aria-label={t("conn.repo.newName")} required />
-              <Btn type="submit" id="repo-create" icon="plus" iconSize={16} label={t("conn.repo.create")} loading={loading} />
-            </form>
-            <p className="field-hint">
-              {t("conn.repo.newHint")}{" "}
-              <a href={`https://github.com/new?name=${encodeURIComponent(newName)}&visibility=private`} target="_blank" rel="noopener">
-                {t("conn.repo.onGitHub")}
-              </a>
-            </p>
-          </div>
-        </div>
-      )}
-      {error && (
-        <p className="form-error" role="alert" id="gh-error">
-          <Icon name="alert" size={16} /> {error}
-        </p>
+          <footer className="modal-foot">
+            <Btn className="ghost" label={t("common.cancel")} onClick={onClose} />
+            <Btn type="submit" className="primary" id="repo-use" label={pick === NEW ? t("conn.repo.createUse") : t("conn.repo.use")} disabled={!pick} loading={loading} />
+          </footer>
+        </form>
       )}
     </Modal>
   );
@@ -419,8 +445,10 @@ export function StorageConnections() {
   const [ghOpen, setGhOpen] = useState(false);
   return (
     <>
-      <h3 className="section-title conn-title" id="conn-title">{t("conn.title")}</h3>
-      <p className="field-hint conn-intro">{t("conn.intro")}</p>
+      <header className="conn-head">
+        <h3 className="section-title" id="conn-title">{t("conn.title")}</h3>
+        <p className="field-hint">{t("conn.intro")}</p>
+      </header>
       <div className="conn-grid">
         <DriveCard active={target === "gdrive"} />
         <GitHubCard active={target === "github"} onConnect={() => setGhOpen(true)} />
