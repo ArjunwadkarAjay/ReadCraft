@@ -30,7 +30,10 @@ export function useMedia(query) {
 }
 
 // Same query as the compact (bottom-sheet) reader in style.css.
-export const PHONE = "(max-width: 760px), (max-width: 1100px) and (orientation: portrait)";
+// Phones (portrait) and portrait tablets: full-width page, tools in a bottom sheet.
+export const PHONE = "(max-width: 760px) and (min-height: 501px), (max-width: 1100px) and (orientation: portrait)";
+// Phones held sideways: page full width, tools slide over it from the right.
+export const LANDSCAPE_PHONE = "(orientation: landscape) and (max-height: 500px)";
 
 // Run an async handler while flagging a loading state (for buttons).
 export function useBusy() {

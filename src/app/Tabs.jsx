@@ -8,11 +8,12 @@ import { t } from "../i18n/index.js";
 import { stripMd } from "../ui/dom.js";
 import { Visualizer } from "../ui/visualizer.js";
 import { app, ask, busy, openMenu, toast, useStore } from "./store.js";
-import { useBusy, useSettings } from "./hooks.js";
+import { LANDSCAPE_PHONE, PHONE, useBusy, useSettings } from "./hooks.js";
 import * as A from "./actions.js";
 import { STORY_STYLES, displayLang, viewer } from "./actions.js";
 import { Btn, Empty, ErrorBox, Icon, IconBtn, Markdown, Skeleton, Switch } from "./ui.jsx";
 import { StoryPlayer } from "./StoryPlayer.jsx";
+import { openJobs } from "./Jobs.jsx";
 
 const fix = () => A.openSettings("providers");
 const quiet = (p) => p?.catch?.(() => {});
@@ -41,6 +42,17 @@ const ResultButtons = ({ onSave, onListen, onCopy, onRedo, extra }) => (
   </>
 );
 
+// "Do this for many pages": opens a job with this tab's feature.
+function ManyPages({ kind }) {
+  return (
+    <button type="button" className="many-pages" data-kind={kind} id={`many-${kind}`} onClick={() => openJobs({ kind })}>
+      <Icon name="layers" size={16} />
+      <span>{t(`job.many.${kind}`)}</span>
+      <Icon name="chevronRight" size={16} />
+    </button>
+  );
+}
+
 export function ExplainTab() {
   const x = useStore((s) => s.explain);
   const [loading, run] = useBusy();
@@ -52,6 +64,7 @@ export function ExplainTab() {
         <Btn className="primary grow" id="explain-page" icon="sparkles" label={t("explain.page")} loading={loading} onClick={() => run(() => quiet(A.runExplain(null)))} />
         <IconBtn id="summarize-page" icon="bookmarkPlus" tip={t("explain.summarize")} loading={summing} onClick={() => runSum(() => quiet(busy(() => A.summarize(viewer.currentPage, viewer.currentPage))))} />
       </div>
+      <ManyPages kind="explain" />
       {!x ? (
         <Empty icon="sparkles">
           <p>{t("explain.empty")}</p>
@@ -101,6 +114,7 @@ export function TranslateTab() {
       <div className="tab-cta">
         <Btn className="primary grow" id="translate-page" icon="languages" label={t("translate.page")} loading={loading} onClick={() => run(() => quiet(A.runTranslate(null)))} />
       </div>
+      <ManyPages kind="translate" />
       {!x ? (
         <Empty icon="languages">
           <p>{t("translate.empty")}</p>
@@ -141,7 +155,7 @@ export function TranslateTab() {
                         A.showOnPage(n.id, true); // shown even when the setting says "original": this was asked for
                         if (!app.get().annotsOn) A.setAnnotationsOn(true);
                         // Phones: the sheet covers the page, so close it to show the result.
-                        if (matchMedia("(max-width: 760px)").matches) A.setPanel(false);
+                        if (matchMedia(`${PHONE}, ${LANDSCAPE_PHONE}`).matches) A.setPanel(false);
                       }}
                     />
                   )
@@ -377,6 +391,9 @@ export function KnowledgeTab() {
           if (a) quiet(busy(() => A.summarize(a, b || a)));
         },
       },
+      { icon: "layers", label: t("job.menuSummary"), action: () => openJobs({ kind: "summary" }) },
+      { icon: "wand", label: t("job.menuRewrite"), action: () => openJobs({ kind: "rewrite" }) },
+      { icon: "layers", label: t("job.title"), action: () => openJobs() },
       { sep: true },
       { icon: "download", label: t("kb.exportMd"), action: () => download(`${slugify(book.title)}.knowledge.md`, toMarkdown(book), "text/markdown") },
       { icon: "download", label: t("kb.exportJson"), action: () => download(`${slugify(book.title)}.knowledge.json`, toJson(book), "application/json") },
@@ -471,6 +488,7 @@ export function StoryTab({ active }) {
             ))}
           </div>
           <Btn className="primary block" id="story-make" icon="wand" label={t("story.make")} onClick={make} />
+          <ManyPages kind="story" />
           <p className="field-hint" id="story-hint">
             {isConfigured("image") ? "" : t("story.noImages")}
           </p>

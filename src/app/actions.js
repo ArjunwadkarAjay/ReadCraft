@@ -11,6 +11,7 @@ import { knowledgeAsText, makeNote, download } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
 import { app, dismissToast, toast } from "./store.js";
+import { LANDSCAPE_PHONE, PHONE } from "./hooks.js";
 
 export const STORY_STYLES = [
   ["🧩", "story.style.comic", "comic strip with friendly characters"],
@@ -31,7 +32,9 @@ const prefs = () => getSettings().reading;
 const title = () => S().book?.title || "this document";
 const bump = () => app.set((s) => ({ rev: s.rev + 1 }));
 const bumpLib = () => app.set((s) => ({ libRev: s.libRev + 1 }));
-const phone = () => matchMedia("(max-width: 760px), (max-width: 1100px) and (orientation: portrait)").matches;
+const phone = () => matchMedia(PHONE).matches;
+// The tool panel covers the page (bottom sheet or, sideways, a side sheet).
+const panelCovers = () => phone() || matchMedia(LANDSCAPE_PHONE).matches;
 // Whether the page shows a note's text over its passage. Rewrites (and
 // translations put on the page) follow Settings → Reading → "On the page",
 // unless that one passage was switched from its card (note.show).
@@ -133,6 +136,8 @@ export async function addBook(bytes, { title: name, source, id, folder }) {
 
 export async function openBook(book, bytes) {
   if (S().book && S().book.id !== book.id) await persistNow();
+  // A job may have added to this book since the library list was read.
+  if (S().book?.id !== book.id) book = (await local.getBook(book.id)) || book;
   stopListening();
   book.openedAt = Date.now();
   app.set({ book, chat: [], talk: [], talkOpen: false, annot: null, pendingNotes: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
@@ -144,7 +149,7 @@ export async function openBook(book, bytes) {
   persistSoon();
   viewer.setHighlights(highlights());
   if (book.lastPage > 1) setTimeout(() => viewer.goTo(book.lastPage), 60);
-  if (phone()) setPanel(false);
+  if (panelCovers()) setPanel(false);
   bump();
 }
 
@@ -483,6 +488,14 @@ export async function runRewrite({ text, page, rects }, style, instruction = "")
     toast(e.message, "error");
     throw e;
   }
+}
+
+// Something outside the reader (a job) changed the open book.
+// Saved at once: a fast job would keep postponing a delayed save.
+export function bookChanged() {
+  viewer?.setHighlights(highlights());
+  bump();
+  return persistNow();
 }
 
 export function deleteNote(id) {

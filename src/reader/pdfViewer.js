@@ -24,6 +24,20 @@ const KEEP_RENDERED = PHONE ? 8 : 20;
 
 const PIN_ICON = { note: "pencil", explanation: "sparkles", translation: "languages", qa: "chat", rewrite: "wand", summary: "bookmark" };
 
+// Page text from a PDF without showing it (used by jobs that run in the background).
+export async function loadPdfText(bytes) {
+  const task = pdfjsLib.getDocument({ data: bytes.slice() });
+  const pdf = await task.promise;
+  return {
+    numPages: pdf.numPages,
+    async pageText(n) {
+      const tc = await (await pdf.getPage(n)).getTextContent();
+      return tc.items.map((i) => i.str + (i.hasEOL ? "\n" : " ")).join("").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+    },
+    destroy: () => task.destroy(),
+  };
+}
+
 export class PdfViewer {
   constructor(container, { onPageChange, onScaleChange, onAnnotation, peekHint } = {}) {
     this.peekHint = peekHint; // () => text shown on hovering an overlay

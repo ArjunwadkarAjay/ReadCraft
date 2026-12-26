@@ -14,6 +14,7 @@ import { syncLine, useSync } from "./Connect.jsx";
 import { AgentTools } from "./AgentTools.jsx";
 import { Onboarding } from "./Onboarding.jsx";
 import { TalkDialog } from "./Talk.jsx";
+import { JobsButton, JobsDialog } from "./Jobs.jsx";
 import { Icon, IconBtn } from "./ui.jsx";
 
 function ViewSwitch() {
@@ -119,6 +120,7 @@ export function App() {
           <ViewSwitch />
           <span className="spacer" />
           <StoragePill />
+          <JobsButton />
           <IconBtn id="btn-add" icon="upload" tip={t("tip.add")} tipPos="bottom" onClick={() => openAdd(view === "library" ? app.get().libFolder : "library")} />
           <button type="button" className="icon-btn" id="btn-theme" data-tip={t("tip.theme")} data-tip-pos="bottom" aria-label={t("tip.theme")} onClick={toggleTheme}>
             <span className="theme-icon">
@@ -140,6 +142,7 @@ export function App() {
       <Settings />
       <Onboarding />
       <TalkDialog />
+      <JobsDialog />
       <AskDialog />
       <Menu />
       <Toasts />

@@ -43,6 +43,8 @@ export const app = createStore({
   chat: [], // [{ role, content, pending?, error? }]
   talk: [], // talk to the book: [{ role: "user"|"book", text, pending?, error?, page? }]
   talkOpen: false,
+  jobs: [], // work over many pages, see jobs.js
+  jobsOpen: false, // the Jobs dialog: false | { view: "list" | "new" | "result", draft?, id? }
   listening: false,
   listenStatus: "",
   listenError: "",
