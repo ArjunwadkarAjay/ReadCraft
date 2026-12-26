@@ -248,7 +248,6 @@ function FolderTile({ f, index }) {
 function Hero() {
   return (
     <div id="lib-hero" className="hero">
-      <div className="hero-aurora" aria-hidden="true" />
       <div className="hero-content">
         <span className="eyebrow">
           <Icon name="zap" size={14} /> {t("hero.eyebrow")}

@@ -7,11 +7,11 @@ import { ai } from "../providers/index.js";
 import { UI_LANGS, currentLocale, generateLocale, hasLocale, isBuiltin, setLocale, t } from "../i18n/index.js";
 import { host, isDesktop, platformName } from "../platform.js";
 import { storageKind, local } from "../storage/local.js";
-import { CORNERS, PALETTES } from "../ui/theme.js";
 import { formatBytes, hue } from "../ui/dom.js";
 import { app, busy, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { useBusy, useSettings } from "./hooks.js";
-import { clearAll, exportBackup, importBackup, syncTo } from "./actions.js";
+import { clearAll, exportBackup, importBackup } from "./actions.js";
+import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Field, Icon, IconBtn, Switch } from "./ui.jsx";
 
@@ -28,7 +28,7 @@ const MODEL_HINTS = {
 };
 const VOICE_HINTS = { sarvam: SARVAM_VOICES, "openai-compatible": ["alloy", "nova", "shimmer", "echo", "onyx", "fable"] };
 const SECTIONS = [
-  ["appearance", "palette"],
+  ["appearance", "sun"],
   ["providers", "key"],
   ["features", "zap"],
   ["reading", "book"],
@@ -104,41 +104,6 @@ function Appearance() {
         </div>
       </section>
       <section className="group">
-        <h4>{t("appearance.colors")}</h4>
-        <div className="swatches" role="radiogroup" aria-label={t("appearance.colors")}>
-          {Object.entries(PALETTES).map(([id, [p, q]]) => (
-            <button key={id} role="radio" aria-checked={a.palette === id} className={`swatch${a.palette === id ? " active" : ""}`} data-palette={id} style={{ "--p": p, "--q": q }} data-tip={t(`palette.${id}`)} aria-label={t(`palette.${id}`)} onClick={() => set({ palette: id })}>
-              <span />
-            </button>
-          ))}
-          <button role="radio" aria-checked={a.palette === "custom"} className={`swatch custom${a.palette === "custom" ? " active" : ""}`} data-palette="custom" style={{ "--p": a.primary, "--q": a.secondary }} data-tip={t("palette.custom")} aria-label={t("palette.custom")} onClick={() => set({ palette: "custom" })}>
-            <span />
-          </button>
-        </div>
-        <div className={`color-pickers${a.palette === "custom" ? "" : " muted-block"}`}>
-          {["primary", "secondary"].map((k) => (
-            <label key={k} className="color-field">
-              <input type="color" data-color={k} value={a[k]} onChange={(e) => set({ [k]: e.target.value, palette: "custom" })} />
-              <span>{t(`appearance.${k}`)}</span>
-            </label>
-          ))}
-        </div>
-      </section>
-      <section className="group">
-        <h4>{t("appearance.corners")}</h4>
-        <div className="corner-tiles" role="radiogroup" aria-label={t("appearance.corners")}>
-          {Object.keys(CORNERS).map((c) => (
-            <button key={c} role="radio" aria-checked={a.corners === c} className={`corner-tile${a.corners === c ? " active" : ""}`} data-corners={c} style={{ "--rb": `${CORNERS[c].btn}px`, "--rc": `${CORNERS[c].m}px` }} onClick={() => set({ corners: c })}>
-              <span className="demo">
-                <i />
-                <b />
-              </span>
-              <span>{t(`corners.${c}`)}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-      <section className="group">
         <h4>{t("appearance.language")}</h4>
         <div className="row">
           <select data-uilang className="grow" value={lang} aria-label={t("appearance.language")} onChange={(e) => setLang(e.target.value)}>
@@ -151,22 +116,6 @@ function Appearance() {
           {!ready && <Btn icon="sparkles" iconSize={16} label={t("appearance.generate")} loading={generating} onClick={generate} />}
         </div>
         <small className="field-hint">{hint}</small>
-      </section>
-      <section className="group preview">
-        <h4>{t("appearance.preview")}</h4>
-        <div className="preview-card">
-          <div className="preview-head">
-            <Icon name="sparkles" size={18} />
-            <strong>{t("appearance.previewTitle")}</strong>
-            <span className="chip">{t("kind.summary")}</span>
-          </div>
-          <p>{t("appearance.previewText")}</p>
-          <div className="row">
-            <Btn className="primary" label={t("explain.page")} />
-            <Btn label={t("common.copy")} />
-            <input placeholder={t("ask.ph")} aria-label={t("ask.ph")} />
-          </div>
-        </div>
       </section>
     </>
   );
@@ -399,24 +348,16 @@ function Reading() {
 
 function Storage() {
   const [s, update] = useDraft();
-  const g = s.storage.github;
-  const d = s.storage.gdrive;
-  const set = (group, patch) => update((n) => Object.assign(n.storage[group], patch));
   const [usage, setUsage] = useState(null);
   const [rev, setRev] = useState(0);
-  const [syncing, runSync] = useBusy();
   const [exporting, runExport] = useBusy();
   useEffect(() => {
     local.usage().then(setUsage);
   }, [rev]);
   const pct = usage?.quota ? Math.max(1, Math.round((usage.used / usage.quota) * 100)) : 0;
-  const text = (key, group, k, hint, placeholder) => (
-    <Field label={t(key)} hint={hint}>
-      <input defaultValue={s.storage[group][k]} placeholder={placeholder} onBlur={(e) => set(group, { [k]: e.target.value.trim() })} />
-    </Field>
-  );
   return (
     <>
+      <StorageConnections />
       <section className="store-card local">
         <header>
           <Icon name={isDesktop ? "laptop" : "database"} size={22} />
@@ -482,60 +423,6 @@ function Storage() {
         </div>
       </section>
 
-      <details className="store-card" open={Boolean(g.repo)}>
-        <summary>
-          <Icon name="github" size={22} />
-          <div>
-            <strong>GitHub</strong>
-            <small>{g.repo ? `${g.repo}@${g.branch} · ${g.folder}/` : t("store.github.sub")}</small>
-          </div>
-          <span className={`status ${g.repo && g.token ? "ok" : g.repo ? "warn" : "off"}`}>
-            <i />
-            {g.repo && g.token ? t("store.syncReady") : g.repo ? t("store.readOnly") : t("store.notSet")}
-          </span>
-          <Icon name="chevronDown" size={18} className="chev" />
-        </summary>
-        <div className="grid2">
-          {text("store.repo", "github", "repo", "", "owner/repo")}
-          {text("store.branch", "github", "branch")}
-          {text("store.folder", "github", "folder", t("store.folderHint"))}
-          <Field label={t("store.token")} hint={t("store.tokenHint")}>
-            <Secret value={g.token} label={t("store.token")} onChange={(v) => set("github", { token: v })} />
-          </Field>
-        </div>
-        <div className="row">
-          <Switch checked={g.uploadPdfs} onChange={(v) => set("github", { uploadPdfs: v })} label={t("store.uploadPdfs")} />
-          <span className="spacer" />
-          <Btn className="primary" data-sync="github" icon="refresh" iconSize={16} label={t("store.syncNow")} disabled={!(g.repo && g.token)} loading={syncing} onClick={() => runSync(() => busy(() => syncTo("github"))).catch(() => {})} />
-        </div>
-      </details>
-
-      <details className="store-card" open={Boolean(d.apiKey || d.clientId)}>
-        <summary>
-          <Icon name="cloud" size={22} />
-          <div>
-            <strong>Google Drive</strong>
-            <small>{t("store.drive.sub")}</small>
-          </div>
-          <span className={`status ${d.clientId ? "ok" : d.apiKey ? "warn" : "off"}`}>
-            <i />
-            {d.clientId ? t("store.syncReady") : d.apiKey ? t("store.readOnly") : t("store.notSet")}
-          </span>
-          <Icon name="chevronDown" size={18} className="chev" />
-        </summary>
-        <div className="grid2">
-          <Field label={t("store.apiKey")} hint={t("store.apiKeyHint")}>
-            <Secret value={d.apiKey} label={t("store.apiKey")} onChange={(v) => set("gdrive", { apiKey: v })} />
-          </Field>
-          {text("store.clientId", "gdrive", "clientId", t("store.clientIdHint"))}
-          {text("store.driveFolder", "gdrive", "folderId", t("store.driveFolderHint"))}
-        </div>
-        <div className="row">
-          <Switch checked={d.uploadPdfs} onChange={(v) => set("gdrive", { uploadPdfs: v })} label={t("store.uploadPdfs")} />
-          <span className="spacer" />
-          <Btn className="primary" data-sync="gdrive" icon="refresh" iconSize={16} label={t("store.syncNow")} disabled={!d.clientId} loading={syncing} onClick={() => runSync(() => busy(() => syncTo("gdrive"))).catch(() => {})} />
-        </div>
-      </details>
     </>
   );
 }

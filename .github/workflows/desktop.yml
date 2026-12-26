@@ -39,6 +39,17 @@ jobs:
 
       - run: npm ci
       - run: npm run build
+        env:
+          # Sign-in setup (Settings → Secrets and variables → Actions → Variables).
+          # All optional; see docs/storage.md. None of these are secrets.
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_API_KEY: ${{ vars.VITE_GOOGLE_API_KEY }}
+          VITE_GOOGLE_APP_ID: ${{ vars.VITE_GOOGLE_APP_ID }}
+          VITE_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.VITE_GOOGLE_DESKTOP_CLIENT_ID }}
+          VITE_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.VITE_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          VITE_GITHUB_CLIENT_ID: ${{ vars.VITE_GITHUB_CLIENT_ID }}
+          VITE_GITHUB_APP_SLUG: ${{ vars.VITE_GITHUB_APP_SLUG }}
+          VITE_GITHUB_TOKEN_EXCHANGE_URL: ${{ vars.VITE_GITHUB_TOKEN_EXCHANGE_URL }}
 
       # Unsigned builds: macOS and Windows will warn on first open until signing
       # certificates are added as secrets (see docs/desktop.md).

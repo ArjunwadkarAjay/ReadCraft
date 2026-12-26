@@ -1,13 +1,16 @@
 // Toasts, the ask/confirm dialog, the popover menu and the add-to-library dialog.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { getSettings, saveSettings } from "../config.js";
+import { getSettings, oauthConfig } from "../config.js";
+import { githubToken } from "../storage/auth.js";
 import { createGitHubStore } from "../storage/github.js";
 import { createDriveStore } from "../storage/gdrive.js";
+import { connected } from "../storage/sync.js";
+import { addFromDrive, setupState } from "./connect.js";
 import { t } from "../i18n/index.js";
 import { formatBytes } from "../ui/dom.js";
 import { app, busy, closeMenu, dismissToast, ui, useStore, useUi } from "./store.js";
-import { addAndOpen, addFiles, addFromUrl, library } from "./actions.js";
+import { addAndOpen, addFiles, addFromUrl, library, openSettings } from "./actions.js";
 import { Btn, Icon, IconBtn } from "./ui.jsx";
 
 const TOAST_ICON = { info: "info", success: "check", error: "alert" };
@@ -189,9 +192,20 @@ export function AddDialog() {
   const [loading, setLoading] = useState(false);
   const st = getSettings().storage;
   const [url, setUrl] = useState("");
-  const [repo, setRepo] = useState(st.github.repo);
-  const [branch, setBranch] = useState(st.github.branch);
-  const [drive, setDrive] = useState(st.gdrive.folderId);
+  const [repo, setRepo] = useState("");
+  const [branch, setBranch] = useState("");
+  const [drive, setDrive] = useState("");
+  const driveOn = connected() && st.target === "gdrive";
+  const setup = setupState();
+  const quietly = async (fn) => {
+    setLoading(true);
+    try {
+      await busy(fn);
+    } catch {
+    } finally {
+      setLoading(false);
+    }
+  };
   const [ghList, setGhList] = useState(null);
   const [driveList, setDriveList] = useState(null);
   const close = () => app.set({ addOpen: false });
@@ -268,9 +282,9 @@ export function AddDialog() {
             className="row"
             id="gh-form"
             onSubmit={submit(async () => {
-              const s = getSettings();
-              saveSettings({ ...s, storage: { ...s.storage, github: { ...s.storage.github, repo: repo.trim(), branch: branch.trim() || "main" } } });
-              const store = createGitHubStore(getSettings().storage.github);
+              // The signed-in account can also browse its private repos.
+              const token = getSettings().storage.target === "github" ? await githubToken().catch(() => "") : "";
+              const store = createGitHubStore({ repo: repo.trim(), branch: branch.trim() || "main", token });
               const docs = await store.listDocuments();
               setGhList(
                 docs.map((d) => ({
@@ -285,17 +299,30 @@ export function AddDialog() {
             <input className="narrow" id="gh-branch" placeholder="main" aria-label={t("store.branch")} value={branch} onChange={(e) => setBranch(e.target.value)} />
             <Btn type="submit" className="primary" label={t("add.browseBtn")} loading={loading} />
           </form>
+          <p className="field-hint">{t("add.githubHint")}</p>
           <FileList items={ghList} />
         </div>
       )}
       {pane === "drive" && (
         <div className="add-pane">
+          {driveOn && setup.picker ? (
+            <div className="pick-drive">
+              <Btn className="primary lg" id="pick-drive" icon="cloud" label={t("add.pickDrive")} loading={loading} onClick={() => quietly(() => addFromDrive(folder))} />
+              <p className="field-hint">{t("add.pickDriveHint")}</p>
+            </div>
+          ) : !driveOn ? (
+            <div className="pick-drive">
+              <Btn className="primary" id="connect-drive-add" icon="cloud" label={t("add.connectDrive")} onClick={() => (close(), openSettings("storage"))} />
+              <p className="field-hint">{t("add.connectDriveHint")}</p>
+            </div>
+          ) : null}
+          <p className="or">{t("add.orLink")}</p>
           <form
             className="row"
             id="drive-form"
             onSubmit={submit(async () => {
               const link = drive.trim();
-              const store = createDriveStore(getSettings().storage.gdrive);
+              const store = createDriveStore({ apiKey: oauthConfig().googleApiKey });
               if (/folders\//.test(link)) {
                 const files = await store.listDocuments(link);
                 setDriveList(

@@ -39,6 +39,17 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # the website doesn't need the desktop runtime
       - run: npm run build
+        env:
+          # Sign-in setup (Settings → Secrets and variables → Actions → Variables).
+          # All optional; see docs/storage.md. None of these are secrets.
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_API_KEY: ${{ vars.VITE_GOOGLE_API_KEY }}
+          VITE_GOOGLE_APP_ID: ${{ vars.VITE_GOOGLE_APP_ID }}
+          VITE_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.VITE_GOOGLE_DESKTOP_CLIENT_ID }}
+          VITE_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.VITE_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          VITE_GITHUB_CLIENT_ID: ${{ vars.VITE_GITHUB_CLIENT_ID }}
+          VITE_GITHUB_APP_SLUG: ${{ vars.VITE_GITHUB_APP_SLUG }}
+          VITE_GITHUB_TOKEN_EXCHANGE_URL: ${{ vars.VITE_GITHUB_TOKEN_EXCHANGE_URL }}
 
       # Turns Pages on (source: GitHub Actions) if it isn't yet. Where the token may not
       # do that, enable it once in Settings → Pages → Source: GitHub Actions.

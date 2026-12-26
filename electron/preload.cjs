@@ -18,5 +18,16 @@ contextBridge.exposeInMainWorld("readcraftHost", {
     persist: async () => true,
   },
   openDataFolder: call("openDataFolder"),
+  // Sign-in for connected storage; tokens stay in the main process.
+  auth: {
+    googleSignIn: call("auth:googleSignIn"),
+    googleToken: call("auth:googleToken"),
+    googleSignOut: call("auth:googleSignOut"),
+    githubDeviceStart: call("auth:githubDeviceStart"),
+    githubDevicePoll: call("auth:githubDevicePoll"),
+    githubToken: call("auth:githubToken"),
+    githubSetToken: call("auth:githubSetToken"),
+    githubSignOut: call("auth:githubSignOut"),
+  },
   openExternal: call("openExternal"),
 });

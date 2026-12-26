@@ -7,18 +7,46 @@ import { createIndexedDbBackend } from "./backends/indexeddb.js";
 const backend = host?.storage ?? createIndexedDbBackend();
 export const storageKind = backend.kind || (host ? "desktop" : "indexeddb");
 
+// Change notifications for the sync engine: fn({ type: "book" | "library", id }).
+const changeListeners = new Set();
+export const onLocalChange = (fn) => (changeListeners.add(fn), () => changeListeners.delete(fn));
+const changed = (e) => changeListeners.forEach((fn) => fn(e));
+
+// What makes a book "changed" for syncing. The reading position is left out, so
+// turning pages never causes an upload.
+const contentOf = (b) => JSON.stringify([b.title, b.notes, b.translations, b.stories]);
+const LIBRARY_META = new Set(["folders", "placements"]);
+
 export const local = {
   listBooks: () => backend.list("books"),
   getBook: (id) => backend.get("books", id),
-  putBook: (book) => backend.put("books", book.id, book),
-  deleteBook: async (id) => {
+  // quiet: write without marking a change (used when applying remote data).
+  async putBook(book, { quiet = false } = {}) {
+    if (!quiet) {
+      const prev = await backend.get("books", book.id);
+      if (!prev || contentOf(prev) !== contentOf(book)) {
+        book.updatedAt = Date.now();
+        await backend.put("books", book.id, book);
+        return changed({ type: "book", id: book.id });
+      }
+    }
+    return backend.put("books", book.id, book);
+  },
+  deleteBook: async (id, { quiet = false } = {}) => {
     await backend.delete("books", id);
     await backend.delete("files", id);
+    if (!quiet) changed({ type: "book", id, deleted: true });
   },
   getFile: (id) => backend.get("files", id),
   putFile: (id, bytes) => backend.put("files", id, bytes),
   getMeta: (key) => backend.get("meta", key),
-  putMeta: (key, value) => backend.put("meta", key, value),
+  async putMeta(key, value, { quiet = false } = {}) {
+    await backend.put("meta", key, value);
+    if (LIBRARY_META.has(key) && !quiet) {
+      await backend.put("meta", "libraryUpdatedAt", Date.now());
+      changed({ type: "library" });
+    }
+  },
   usage: () => backend.usage?.() ?? Promise.resolve({ used: 0, quota: 0, persisted: true, location: null }),
   persist: () => backend.persist?.() ?? Promise.resolve(true),
 
