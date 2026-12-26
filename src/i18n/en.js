@@ -655,4 +655,8 @@ export default {
   "bd.badFile": "That isn't a ReadCraft data file.",
   "bd.notInBackup": "This backup doesn't have this book.",
   "ask.clear": "Clear conversation",
+  // languages beyond India
+  "lang.indian": "Indian languages",
+  "lang.world": "Other languages",
+  "reading.worldHint": "Sarvam's own translation, voices and speech-to-text cover English and Indian languages. Other languages are translated by the chat model and read aloud with your device's voice.",
 };

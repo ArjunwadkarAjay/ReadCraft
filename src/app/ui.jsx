@@ -4,6 +4,24 @@ import { forwardRef } from "react";
 import { P } from "../ui/icons.js";
 import { md as mdHtml, hue } from "../ui/dom.js";
 import { t } from "../i18n/index.js";
+import { INDIAN_LANGUAGES, WORLD_LANGUAGES } from "../config.js";
+import { displayLang } from "./actions.js";
+
+// <option>s for a language <select>, grouped: Indian languages, then others.
+export const LangOptions = ({ auto = false }) => (
+  <>
+    {auto && <option value="auto">{displayLang("auto")}</option>}
+    {[["lang.indian", INDIAN_LANGUAGES], ["lang.world", WORLD_LANGUAGES]].map(([label, list]) => (
+      <optgroup key={label} label={t(label)}>
+        {list.map(([c]) => (
+          <option key={c} value={c}>
+            {displayLang(c)}
+          </option>
+        ))}
+      </optgroup>
+    ))}
+  </>
+);
 
 export function Icon({ name, size = 20, className = "" }) {
   return (

@@ -1,14 +1,14 @@
 // Talk to the book: speak or write to it, and it answers as itself, from its
 // own pages, in ink that appears on the paper and (optionally) out loud.
 import { useEffect, useRef, useState } from "react";
-import { LANGUAGES, getSettings } from "../config.js";
+import { getSettings } from "../config.js";
 import { ai, isConfigured } from "../providers/index.js";
 import { listen, voiceInputAvailable } from "../features/voiceInput.js";
 import { t } from "../i18n/index.js";
 import { app, toast, useStore } from "./store.js";
 import { addNote, clearChat, openSettings, talkToBook } from "./actions.js";
 import { Modal } from "./Overlays.jsx";
-import { Icon, IconBtn } from "./ui.jsx";
+import { Icon, IconBtn, LangOptions } from "./ui.jsx";
 
 const prefKey = "readcraft.talk";
 const loadPrefs = () => ({ voice: true, keep: false, ...JSON.parse(localStorage.getItem(prefKey) || "{}") });
@@ -44,7 +44,7 @@ export function TalkDialog() {
     localStorage.setItem(prefKey, JSON.stringify(n));
   };
   const ready = isConfigured("chat");
-  const canSpeakIn = voiceInputAvailable();
+  const canSpeakIn = voiceInputAvailable(lang);
 
   const stopVoice = () => {
     session.current.voice?.stop();
@@ -130,11 +130,7 @@ export function TalkDialog() {
         </div>
         <span className="spacer" />
         <select className="talk-lang" aria-label={t("talk.lang")} value={lang} onChange={(e) => setLang(e.target.value)}>
-          {LANGUAGES.map(([c, n]) => (
-            <option key={c} value={c}>
-              {n}
-            </option>
-          ))}
+          <LangOptions />
         </select>
         {talk.length > 0 && <IconBtn icon="trash" id="talk-clear" tip={t("ask.clear")} onClick={() => (stopVoice(), clearChat("talk"))} />}
         <IconBtn icon="x" tip={t("common.close")} onClick={close} />

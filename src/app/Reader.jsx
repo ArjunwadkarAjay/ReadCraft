@@ -1,14 +1,13 @@
 // Reader: pdf.js stage, page dock, selection toolbar, tool panel (side panel on
 // desktop, draggable bottom sheet on phones) and the tab rail / tab bar.
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { LANGUAGES } from "../config.js";
 import { LEVELS } from "../features/prompts.js";
 import { t } from "../i18n/index.js";
 import { app, ask, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { PHONE, useMedia, useSettings } from "./hooks.js";
 import { addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
 import { REWRITE_STYLES } from "../features/prompts.js";
-import { Icon, IconBtn, Markdown } from "./ui.jsx";
+import { Icon, IconBtn, Markdown, LangOptions } from "./ui.jsx";
 import { AskTab, ExplainTab, KnowledgeTab, ListenTab, StoryTab, TranslateTab } from "./Tabs.jsx";
 
 export const TABS = [
@@ -346,14 +345,10 @@ function useSheetGestures(panelRef, handles) {
   }, [phone, panelRef, handles]);
 }
 
-function LangSelect({ id, value, list, onChange }) {
+function LangSelect({ id, value, onChange }) {
   return (
     <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-      {list.map((c) => (
-        <option key={c} value={c}>
-          {displayLang(c)}
-        </option>
-      ))}
+      <LangOptions />
     </select>
   );
 }
@@ -378,7 +373,7 @@ function Panel({ panelRef }) {
           <div className="panel-prefs">
             <label className="chip-select" data-tip={t("tip.language")}>
               <Icon name="globe" size={16} />
-              <LangSelect id="pref-lang" value={reading.targetLang} list={LANGUAGES.map(([c]) => c)} onChange={(v) => setPref("targetLang", v)} />
+              <LangSelect id="pref-lang" value={reading.targetLang} onChange={(v) => setPref("targetLang", v)} />
             </label>
             <label className="chip-select level-pref" data-tip={t("tip.level")}>
               <select id="pref-level" value={reading.level} aria-label={t("tip.level")} onChange={(e) => setPref("level", e.target.value)}>

@@ -7,14 +7,14 @@ import { isDesktop } from "../platform.js";
 
 const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 
-export const voiceInputAvailable = () => Boolean(ai.sttConnection() || (Recognition && !isDesktop)) && Boolean(navigator.mediaDevices || Recognition);
+export const voiceInputAvailable = (lang) => Boolean(ai.sttConnection(lang) || (Recognition && !isDesktop)) && Boolean(navigator.mediaDevices || Recognition);
 
 /**
  * @param {{ lang: string, onLevel?: (0..1) => void, onInterim?: (text) => void }} opts
  * @returns {{ result: Promise<string>, stop: () => void, cancel: () => void }}
  */
 export function listen({ lang, onLevel, onInterim }) {
-  return ai.sttConnection() ? recordAndTranscribe({ lang, onLevel }) : recognise({ lang, onInterim, onLevel });
+  return ai.sttConnection(lang) ? recordAndTranscribe({ lang, onLevel }) : recognise({ lang, onInterim, onLevel });
 }
 
 function recognise({ lang, onInterim, onLevel }) {

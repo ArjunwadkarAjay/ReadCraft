@@ -11,7 +11,7 @@ import { app, ask, busy, openMenu, toast, useStore } from "./store.js";
 import { LANDSCAPE_PHONE, PHONE, useBusy, useSettings } from "./hooks.js";
 import * as A from "./actions.js";
 import { STORY_STYLES, displayLang, viewer } from "./actions.js";
-import { Btn, Empty, ErrorBox, Icon, IconBtn, Markdown, Skeleton, Switch } from "./ui.jsx";
+import { Btn, Empty, ErrorBox, Icon, IconBtn, LangOptions, Markdown, Skeleton, Switch } from "./ui.jsx";
 import { StoryPlayer } from "./StoryPlayer.jsx";
 import { openJobs } from "./Jobs.jsx";
 import { openBookData } from "./BookData.jsx";
@@ -100,11 +100,7 @@ export function TranslateTab() {
       <div className="lang-route">
         <label className="chip-select">
           <select id="source-lang" value={reading.sourceLang} aria-label={t("reading.source")} onChange={(e) => A.setPref("sourceLang", e.target.value)}>
-            {["auto", ...LANGUAGES.map(([c]) => c)].map((c) => (
-              <option key={c} value={c}>
-                {displayLang(c)}
-              </option>
-            ))}
+            <LangOptions auto />
           </select>
         </label>
         <Icon name="arrowRight" size={18} />

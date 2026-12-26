@@ -13,7 +13,7 @@ import { useBusy, useSettings } from "./hooks.js";
 import { clearAll, exportBackup, importBackup, setPageText } from "./actions.js";
 import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
-import { Btn, Field, Icon, IconBtn, Switch } from "./ui.jsx";
+import { Btn, Field, Icon, IconBtn, LangOptions, Switch } from "./ui.jsx";
 
 const MODEL_HINTS = {
   sarvam: { chat: SARVAM_CHAT_MODELS, translate: SARVAM_TRANSLATE_MODELS, tts: SARVAM_TTS_MODELS },
@@ -310,22 +310,14 @@ function Reading() {
   return (
     <>
       <section className="group grid2">
-        <Field label={t("reading.target")} hint={t("reading.targetHint")}>
+        <Field label={t("reading.target")} hint={`${t("reading.targetHint")} ${t("reading.worldHint")}`}>
           <select value={r.targetLang} onChange={(e) => set({ targetLang: e.target.value })}>
-            {LANGUAGES.map(([c, n]) => (
-              <option key={c} value={c}>
-                {n}
-              </option>
-            ))}
+            <LangOptions />
           </select>
         </Field>
         <Field label={t("reading.source")} hint={t("reading.sourceHint")}>
           <select value={r.sourceLang} onChange={(e) => set({ sourceLang: e.target.value })}>
-            {[["auto", t("lang.auto")], ...LANGUAGES].map(([c, n]) => (
-              <option key={c} value={c}>
-                {n}
-              </option>
-            ))}
+            <LangOptions auto />
           </select>
         </Field>
       </section>

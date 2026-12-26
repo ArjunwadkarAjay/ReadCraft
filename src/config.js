@@ -5,7 +5,9 @@
 const env = import.meta.env;
 const STORAGE_KEY = "readcraft.settings.v1";
 
-export const LANGUAGES = [
+// English and the 22 Indian languages: Sarvam's own translation and
+// speech-to-text models cover all of these (its voices, the main 11).
+export const INDIAN_LANGUAGES = [
   ["en-IN", "English"], ["hi-IN", "Hindi"], ["bn-IN", "Bengali"], ["gu-IN", "Gujarati"],
   ["kn-IN", "Kannada"], ["ml-IN", "Malayalam"], ["mr-IN", "Marathi"], ["od-IN", "Odia"],
   ["pa-IN", "Punjabi"], ["ta-IN", "Tamil"], ["te-IN", "Telugu"], ["as-IN", "Assamese"],
@@ -13,6 +15,18 @@ export const LANGUAGES = [
   ["mai-IN", "Maithili"], ["mni-IN", "Manipuri"], ["ne-IN", "Nepali"], ["sa-IN", "Sanskrit"],
   ["sat-IN", "Santali"], ["sd-IN", "Sindhi"], ["ur-IN", "Urdu"],
 ];
+// Other languages: explained, answered and translated by the chat model,
+// read aloud with the device's voice.
+export const WORLD_LANGUAGES = [
+  ["ar-SA", "Arabic"], ["zh-CN", "Chinese (Simplified)"], ["zh-TW", "Chinese (Traditional)"], ["cs-CZ", "Czech"], ["da-DK", "Danish"],
+  ["nl-NL", "Dutch"], ["fil-PH", "Filipino"], ["fi-FI", "Finnish"], ["fr-FR", "French"], ["de-DE", "German"], ["el-GR", "Greek"],
+  ["he-IL", "Hebrew"], ["hu-HU", "Hungarian"], ["id-ID", "Indonesian"], ["it-IT", "Italian"], ["ja-JP", "Japanese"], ["ko-KR", "Korean"],
+  ["ms-MY", "Malay"], ["my-MM", "Burmese"], ["nb-NO", "Norwegian"], ["fa-IR", "Persian"], ["pl-PL", "Polish"], ["pt-BR", "Portuguese"],
+  ["ro-RO", "Romanian"], ["ru-RU", "Russian"], ["si-LK", "Sinhala"], ["es-ES", "Spanish"], ["sw-KE", "Swahili"], ["sv-SE", "Swedish"],
+  ["th-TH", "Thai"], ["tr-TR", "Turkish"], ["uk-UA", "Ukrainian"], ["vi-VN", "Vietnamese"],
+];
+export const LANGUAGES = [...INDIAN_LANGUAGES, ...WORLD_LANGUAGES];
+export const isIndianLang = (code) => INDIAN_LANGUAGES.some(([c]) => c === code);
 export const langName = (code) => (LANGUAGES.find(([c]) => c === code) || [code, code])[1];
 
 // Connection types the app knows how to talk to. Add a new file in src/providers

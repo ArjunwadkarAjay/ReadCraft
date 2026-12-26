@@ -1,7 +1,7 @@
 // Jobs: run a feature over many pages. A form to start one, a list with
 // progress, and a view of what a job made (copy or download as Markdown).
 import { useEffect, useState } from "react";
-import { LANGUAGES, getSettings } from "../config.js";
+import { getSettings } from "../config.js";
 import { isConfigured } from "../providers/index.js";
 import { LEVELS, REWRITE_STYLES } from "../features/prompts.js";
 import { download, slugify } from "../features/knowledge.js";
@@ -10,7 +10,7 @@ import { app, busy, toast, useStore } from "./store.js";
 import { STORY_STYLES, displayLang, goTo, openBookById, openSettings, showTab, viewer } from "./actions.js";
 import { JOB_KINDS, KIND_ICON, cancelJob, createJob, estimate, jobResults, label, pauseJob, removeJob, resultsMarkdown, resumeJob } from "./jobs.js";
 import { Modal } from "./Overlays.jsx";
-import { Btn, Empty, Field, Icon, IconBtn, Markdown, Switch } from "./ui.jsx";
+import { Btn, Empty, Field, Icon, IconBtn, LangOptions, Markdown, Switch } from "./ui.jsx";
 
 const CHUNKS = { summary: [1, 5, 10, 20, 0], story: [3, 5, 10, 20, 0] };
 const quiet = (p) => p?.catch?.(() => {});
@@ -94,13 +94,9 @@ function NewJob({ draft = {}, close }) {
     toast(t("job.started", { what: label(job) }), "success");
     app.set({ jobsOpen: { view: "list" } });
   };
-  const langSelect = (k, list = LANGUAGES.map(([c]) => c)) => (
+  const langSelect = (k, auto = false) => (
     <select value={o[k]} onChange={(e) => set(k, e.target.value)}>
-      {list.map((c) => (
-        <option key={c} value={c}>
-          {displayLang(c)}
-        </option>
-      ))}
+      <LangOptions auto={auto} />
     </select>
   );
   return (
@@ -139,7 +135,7 @@ function NewJob({ draft = {}, close }) {
         <div className="grid2">
           {kind === "translate" ? (
             <>
-              <Field label={t("reading.source")}>{langSelect("source", ["auto", ...LANGUAGES.map(([c]) => c)])}</Field>
+              <Field label={t("reading.source")}>{langSelect("source", true)}</Field>
               <Field label={t("reading.target")}>{langSelect("lang")}</Field>
             </>
           ) : (

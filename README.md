@@ -10,8 +10,8 @@ It works on desktop, tablets and phones, and is designed so a desktop (Electron)
 
 - **Read PDFs** with [pdf.js](https://github.com/mozilla/pdf.js), with highlight and selection overlays. Open them from your device, a URL, a GitHub repo or your Google Drive.
 - **Explain**: rewrite a selection or a whole page at your level (like I'm 10, simple, student, expert), in your language.
-- **Translate** into 22 Indian languages (Sarvam Translate). Page translations are saved.
-- **Listen**: read aloud in 11 Indian languages (Sarvam Bulbul), with a live audio visualiser and a transcript that follows along. It can translate first and keep going page by page.
+- **Translate** into English and 22 Indian languages (Sarvam Translate), and about 30 more languages (French, Spanish, Arabic, Chinese, Japanese…) through the Sarvam chat model. Page translations are saved.
+- **Listen**: read aloud in 11 Indian languages (Sarvam Bulbul), other languages with the device's own voice, with a live audio visualiser and a transcript that follows along. It can translate first and keep going page by page.
 - **Ask** about the current page and your notes.
 - **Notes (knowledge base)**: highlights, notes, explanations, translations, answers and summaries, with a notes-per-page map. Export as Markdown or JSON, or use **Copy for AI** to paste it into any AI chat.
 - **Story**: turn pages into a short visual story in a chosen style (comic, Panchatantra fable, manga…), played as an animated storyboard with narration. Images come from any image provider you connect.
@@ -66,6 +66,9 @@ Non-secret defaults can be set at build time with `VITE_*` variables (see `.env.
 - **Your notes on the PDF.** Notes, explanations, translations and answers get an icon beside their passage, and tapping it opens them. Translations can sit over the original text. The eye button hides it all.
 - **Rewrite** any passage: simpler, shorter, clearer, more formal, friendlier, as bullets, or your own instruction. The new text appears over the original. Hold it to peek at the original, switch per passage from its card, or choose for all in Settings → Reading.
 - **Zoom** to fit the width, fit the whole page on screen, or a fixed size, from the zoom menu or by pinching.
+- **Jobs** run Explain, Translate, Rewrite, Summarise or Stories over a range of pages or the whole book, in the background, with progress, pause and resume. Results are saved where the one-page feature saves them, and can be downloaded as Markdown.
+- **Export and import a book's data**: highlights and notes, explanations and summaries, rewrites, translations, stories and chats, all together or any of them. Use a ReadCraft file to bring it back on another device, or Markdown to read or give to any AI.
+- **Phones held sideways** get their own layout: the page keeps the full width and the tools slide in from the right.
 - **First-run setup** walks you through the app language, an AI provider (Sarvam, or any OpenAI-compatible service such as OpenRouter, plus optional Hugging Face for story pictures) and where to keep the library (this device, Google Drive or GitHub). Every step can be skipped, and you can run it again from Settings → About.
 - **One neutral look**, black on white or white on black, **light by default**, with dark or follow-the-system mode in Settings → Appearance or from the top bar. There are no colour themes to pick.
 - **Interface language**: English and Hindi are built in. Any other Indian language can be generated once with your AI provider (**Settings → Appearance → Generate with AI**) and is then saved on the device. Urdu, Kashmiri and Sindhi switch the layout to right-to-left.

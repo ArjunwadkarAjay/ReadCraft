@@ -1,5 +1,6 @@
 // Sarvam AI via the official `sarvamai` SDK.
 import { SarvamAIClient } from "sarvamai";
+import { langName } from "../config.js";
 import { base64ToBlob, clipFromBlob, stripThinking } from "./util.js";
 
 export const SARVAM_CHAT_MODELS = [
@@ -24,7 +25,8 @@ export const SARVAM_VOICES = [
   "anand", "tanya", "tarun", "sunny", "mani", "gokul", "vijay", "shruti", "suhani", "mohit", "kavitha",
   "rehan", "soham", "rupali",
 ];
-const STT_LANGS = ["hi-IN", "bn-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN", "en-IN", "gu-IN", "as-IN", "ur-IN", "ne-IN", "kok-IN", "ks-IN", "sd-IN", "sa-IN", "sat-IN", "mni-IN", "brx-IN", "mai-IN", "doi-IN"];
+export const SARVAM_TEXT_LANGS = ["as-IN", "bn-IN", "brx-IN", "doi-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "kok-IN", "ks-IN", "mai-IN", "ml-IN", "mni-IN", "mr-IN", "ne-IN", "od-IN", "pa-IN", "sa-IN", "sat-IN", "sd-IN", "ta-IN", "te-IN", "ur-IN"];
+export const STT_LANGS = ["hi-IN", "bn-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN", "en-IN", "gu-IN", "as-IN", "ur-IN", "ne-IN", "kok-IN", "ks-IN", "sd-IN", "sa-IN", "sat-IN", "mni-IN", "brx-IN", "mai-IN", "doi-IN"];
 const MAYURA_LANGS = ["bn-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"];
 
 export function createSarvamProvider(conn) {
@@ -34,8 +36,10 @@ export function createSarvamProvider(conn) {
     ...(conn.baseUrl ? { baseUrl: conn.baseUrl } : {}),
   });
 
-  return {
+  const provider = {
     limits: { translate: 1900, tts: 2400 },
+    ttsLangs: SARVAM_TTS_LANGS, // other languages are read with the device's voice
+    sttLangs: STT_LANGS,
 
     async chat({ messages, model = "sarvam-105b", json = false, maxTokens = 4096 }) {
       const req = { model, messages, max_tokens: maxTokens };
@@ -46,6 +50,19 @@ export function createSarvamProvider(conn) {
     },
 
     async translate({ text, source, target, model = "sarvam-translate:v1" }) {
+      // Sarvam's translation models cover English and the Indian languages;
+      // anything else is translated by its chat model.
+      if (!SARVAM_TEXT_LANGS.includes(target) || !(source === "auto" || SARVAM_TEXT_LANGS.includes(source))) {
+        const from = source === "auto" ? "" : ` from ${langName(source)}`;
+        return (
+          await provider.chat({
+            messages: [
+              { role: "system", content: `Translate the user's text${from} into ${langName(target)}. Keep the meaning, names, numbers and paragraph breaks. Reply with the translation only.` },
+              { role: "user", content: text },
+            ],
+          })
+        ).trim();
+      }
       let useModel = model;
       if (source === "auto" || (useModel === "mayura:v1" && !(MAYURA_LANGS.includes(target) && MAYURA_LANGS.includes(source)))) {
         useModel = source === "auto" ? "mayura:v1" : "sarvam-translate:v1";
@@ -76,4 +93,5 @@ export function createSarvamProvider(conn) {
       return { text: (res.transcript || "").trim(), lang: res.language_code || lang };
     },
   };
+  return provider;
 }
