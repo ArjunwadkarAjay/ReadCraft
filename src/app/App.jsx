@@ -5,7 +5,7 @@ import { storageKind } from "../storage/local.js";
 import { t } from "../i18n/index.js";
 import { app, useStore } from "./store.js";
 import { useLocale, useSettings } from "./hooks.js";
-import { addFiles, openAdd, openSettings, showView, toggleTheme } from "./actions.js";
+import { addFiles, goHome, openAdd, openSettings, showView, toggleTheme } from "./actions.js";
 import { LibraryView } from "./Library.jsx";
 import { ReaderView } from "./Reader.jsx";
 import { AddDialog, AskDialog, Menu, Toasts } from "./Overlays.jsx";
@@ -109,7 +109,7 @@ export function App() {
     <>
       <div className="app">
         <header className="topbar">
-          <a className="brand" href={isDesktop ? undefined : "../"} data-tip={t("tip.home")} data-tip-pos="bottom" aria-label={t("tip.home")} onClick={isDesktop ? (e) => (e.preventDefault(), openSettings("about")) : undefined}>
+          <a className="brand" href="./" data-tip={t("tip.home")} data-tip-pos="bottom" aria-label={t("tip.home")} onClick={(e) => (e.preventDefault(), goHome())}>
             <span className="logo">
               <Icon name="logo" size={20} />
             </span>

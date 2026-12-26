@@ -15,11 +15,5 @@ const io = new IntersectionObserver(
 );
 document.querySelectorAll(".l-section, .l-final").forEach((s) => io.observe(s));
 
-// Slide into the app with a view transition where the browser supports it.
-document.querySelectorAll("[data-open-app]").forEach((a) =>
-  a.addEventListener("click", (e) => {
-    if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    e.preventDefault();
-    document.startViewTransition(() => (location.href = a.href));
-  }),
-);
+// "Open the app" links open the app in its own tab (target="readcraft-app"),
+// so clicking again switches to that tab instead of opening another.

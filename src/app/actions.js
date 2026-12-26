@@ -72,6 +72,13 @@ export function showView(view) {
   if (view === "library") persistNow().then(reloadLibrary);
 }
 
+// The logo: back to the top of the library, from anywhere in the app.
+export function goHome() {
+  app.set({ settingsOpen: false, libFolder: "library" });
+  showView("library");
+  document.querySelector(".library-view, .views")?.scrollTo?.({ top: 0 });
+}
+
 export async function reloadLibrary() {
   await library.load();
   bumpLib();
