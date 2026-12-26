@@ -4,6 +4,7 @@ import * as pdfjsLib from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "pdfjs-dist/web/pdf_viewer.css";
 import { enableTextSelection } from "./textSelection.js";
+import { attachPinchZoom } from "./pinchZoom.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -56,6 +57,32 @@ export class PdfViewer {
       }, 120);
     });
     this.resizeObserver.observe(container);
+    attachPinchZoom(this, container.parentElement || container);
+  }
+
+  clampScale(scale) {
+    return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+  }
+
+  // The page under a screen point, and where on it (0..1). Used to keep that
+  // spot in place while zooming.
+  anchorAt(x, y) {
+    let best = null;
+    for (let n = 1; n < this.pages.length; n++) {
+      const r = this.pages[n].el.getBoundingClientRect();
+      const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      if (!best || d < best.d) best = { n, d, fx: (x - r.left) / (r.width || 1), fy: (y - r.top) / (r.height || 1) };
+      if (d === 0) break;
+    }
+    return best;
+  }
+
+  // Zoom to `scale`, keeping the anchored spot under (x, y). Snaps to "fit" when close.
+  zoomAt(scale, anchor, x, y) {
+    if (!this.pdf) return;
+    const fit = this.fitScale();
+    this.fitWidth = Boolean(fit) && Math.abs(scale - fit) / fit < 0.04;
+    this.applyScale(this.fitWidth ? fit : this.clampScale(scale), anchor && { ...anchor, x, y });
   }
 
   // Width available for a page inside the scroller.
@@ -153,11 +180,18 @@ export class PdfViewer {
     const hlLayer = document.createElement("div");
     hlLayer.className = "highlight-layer";
 
-    el.replaceChildren(canvas, hlLayer, textLayerEl);
-    el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
+    // Draw first, then swap in, so a re-zoomed page never flashes blank.
+    const stale = el.querySelector("canvas");
+    if (!stale) el.replaceChildren(canvas, hlLayer, textLayerEl);
 
     try {
       await page.render({ canvas, viewport, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null }).promise;
+      if (gen !== this.renderGen) return; // superseded by a newer zoom
+      if (stale) {
+        canvas.style.animation = "none";
+        el.replaceChildren(canvas, hlLayer, textLayerEl);
+      }
+      el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
       const textContent = await page.getTextContent();
       await new pdfjsLib.TextLayer({ textContentSource: textContent, container: textLayerEl, viewport }).render();
       enableTextSelection(textLayerEl);
@@ -182,7 +216,7 @@ export class PdfViewer {
 
   // Resize every page in place and re-render the visible ones, keeping the
   // reader on the same spot of the same page.
-  applyScale(scale) {
+  applyScale(scale, anchor = null) {
     const c = this.container;
     const slot = this.pages[this.currentPage];
     const top = slot ? slot.el.offsetTop : 0;
@@ -195,20 +229,33 @@ export class PdfViewer {
       const s = this.pages[n];
       s.rendered = false;
       s.rendering = false;
+      // Keep the old picture, stretched, until the sharp one is drawn (no blank flash).
+      const old = s.el.querySelector("canvas");
       s.el.replaceChildren();
+      if (old) {
+        old.style.width = old.style.height = "100%";
+        old.style.animation = "none";
+        s.el.append(old);
+      }
       s.el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
       this.sizeSlot(n);
       // Re-observe so pages already on screen render again at the new size.
       this.renderObserver.unobserve(s.el);
       this.renderObserver.observe(s.el);
     }
-    if (slot) {
-      const prev = c.style.scrollBehavior;
-      c.style.scrollBehavior = "auto";
+    const prev = c.style.scrollBehavior;
+    c.style.scrollBehavior = "auto";
+    const target = anchor && this.pages[anchor.n];
+    if (target) {
+      // Put the pinched spot back under the fingers.
+      const r = target.el.getBoundingClientRect();
+      c.scrollTop += r.top + anchor.fy * r.height - anchor.y;
+      c.scrollLeft += r.left + anchor.fx * r.width - anchor.x;
+    } else if (slot) {
       c.scrollTop = slot.el.offsetTop + within * slot.el.offsetHeight;
       c.scrollLeft = xRatio * c.scrollWidth - c.clientWidth / 2;
-      c.style.scrollBehavior = prev;
     }
+    c.style.scrollBehavior = prev;
     this.onScaleChange?.(scale, this.fitWidth);
   }
 
