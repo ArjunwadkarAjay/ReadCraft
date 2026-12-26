@@ -270,9 +270,10 @@ export function Onboarding() {
   const open = useStore((s) => s.onboarding);
   const [i, setI] = useState(0);
   const step = STEPS[i];
-  // Start on the main button (the dialog would focus "Skip setup" first).
+  // Start on the main button (the dialog would focus "Skip setup" first),
+  // without a focus ring: keyboard users still see it once they press a key.
   useEffect(() => {
-    if (open) requestAnimationFrame(() => document.querySelector("#ob-next, #ob-add")?.focus({ preventScroll: true }));
+    if (open) requestAnimationFrame(() => document.querySelector("#ob-next, #ob-add")?.focus({ preventScroll: true, focusVisible: false }));
   }, [open, i]);
   const finish = (addPdf) => {
     update((n) => (n.onboarded = true));

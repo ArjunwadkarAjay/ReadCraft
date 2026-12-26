@@ -1027,6 +1027,8 @@ dialog.modal.ob[open] { display: flex; }
 .ob-ok { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 550; }
 dialog.modal.ob .modal-foot { position: static; }
 @media (max-width: 760px) {
+  /* Full-width bottom sheet like the other dialogs (this rule comes later, so repeat it). */
+  dialog.modal.ob { width: 100%; max-width: 100%; }
   .ob-pane { padding: 16px 16px 8px; }
   .ob-top { padding: 14px 12px 0 16px; }
   .ob-choice-body { padding: 0 14px 14px; }
