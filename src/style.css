@@ -62,7 +62,9 @@
    ========================================================================== */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; }
-html { overflow: hidden; overscroll-behavior: none; }
+/* The app is a fixed shell (see .app): the page itself never scrolls. Only the app
+   page has .app; the intro page shares this stylesheet and scrolls normally. */
+html:has(.app) { overflow: hidden; overscroll-behavior: none; }
 body { margin: 0; background: var(--bg); color: var(--ink); overflow: hidden; transition: background var(--med) var(--ease), color var(--med) var(--ease); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
