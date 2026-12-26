@@ -348,8 +348,10 @@ body.dragging-library .folder-card, body.dragging-knowledge .folder-card, body.d
 .highlight-layer { position: absolute; inset: 0; pointer-events: none; }
 .hl { position: absolute; background: var(--hl); mix-blend-mode: multiply; border-radius: 3px; animation: hl-in 500ms var(--ease) both; transform-origin: left; }
 .hl-note { background: var(--hl-note); }
-.hl-explanation, .hl-translation, .hl-qa { background: color-mix(in oklab, var(--accent) 22%, transparent); }
-.textLayer ::selection { background: color-mix(in oklab, var(--accent) 35%, transparent); }
+.hl-explanation, .hl-translation, .hl-qa { background: rgb(0 112 243 / 0.18); }
+/* PDF pages are always white, so selection uses a fixed blue that shows in light and dark mode. */
+.textLayer ::selection { background: rgb(0 112 243 / 0.3); }
+.textLayer { -webkit-touch-callout: default; }
 
 .glass { background: var(--glass); backdrop-filter: saturate(1.8) blur(20px); border: 1px solid var(--line-2); box-shadow: var(--shadow); }
 .dock { position: absolute; left: 50%; bottom: 22px; translate: -50% 0; display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: calc(var(--r-btn) + 6px); z-index: 6; animation: dock-in var(--slow) var(--spring) both; animation-delay: 150ms; }
