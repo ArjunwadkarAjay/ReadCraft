@@ -89,5 +89,18 @@ body.landing { overflow: auto; overflow-x: clip; height: auto; min-height: 100%;
 .l-dl-item.mine { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .l-dl-item.mine svg { color: var(--ink); }
 .l-dl-tag { position: absolute; top: 14px; right: 14px; font-style: normal; font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--ink); color: var(--bg); }
-.l-download .l-note { margin-top: 18px; flex-wrap: wrap; }
-.l-download .l-note a { color: inherit; }
+.l-first { margin-top: 22px; padding: 20px 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2, var(--surface)); }
+.l-first h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 1.02rem; }
+.l-first h3 svg { color: var(--ok); flex: none; }
+.l-first-why { margin: 0 0 14px; color: var(--muted); line-height: 1.55; }
+.l-first dl { display: grid; gap: 10px; margin: 0 0 14px; }
+.l-first dl > div { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
+.l-first dl > div.mine { border-color: var(--ink); }
+.l-first dt { font-weight: 650; }
+.l-first dd { margin: 0; line-height: 1.55; color: var(--ink); }
+.l-first q { quotes: "\201C" "\201D"; }
+.l-first-all { color: var(--muted); font-size: 0.9rem; }
+@media (max-width: 560px) {
+  .l-first { padding: 16px; }
+  .l-first dl > div { grid-template-columns: 1fr; gap: 4px; }
+}

@@ -51,11 +51,33 @@ runners:
 The file names have no version in them on purpose, so `releases/latest/download/<file>`
 always works.
 
-The builds are not code-signed, so Windows SmartScreen and macOS Gatekeeper warn on
-first open (on macOS: right-click the app → Open). To sign, add electron-builder's
-signing secrets (`CSC_LINK`, `CSC_KEY_PASSWORD`, and for macOS notarisation
-`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) and remove
-`CSC_IDENTITY_AUTO_DISCOVERY: false` from the workflow.
+### Signing and first open
+
+| System | How the build is signed | First open |
+| --- | --- | --- |
+| macOS | Ad-hoc (`scripts/mac-signing.mjs`); CI checks the signature with `codesign --verify` | Open the app, choose **Done**, then **System Settings → Privacy & Security → Open Anyway** |
+| Windows | Not signed | SmartScreen: **More info → Run anyway** |
+| Linux | Not needed | AppImage: `chmod +x` and run (needs `libfuse2`, `libfuse2t64` on Ubuntu 24.04). `.deb`: install as usual |
+
+An app with no signature at all is called **"damaged and can't be opened"** on Apple
+silicon Macs, which is why the Mac build is always at least ad-hoc signed. A copy
+downloaded before that fix can be opened after removing the download flag:
+
+```bash
+xattr -cr /Applications/ReadCraft.app
+```
+
+To open with no warning, sign with real certificates by adding these repository
+secrets; the workflow picks them up on its own:
+
+- macOS: `CSC_LINK` (the Developer ID Application certificate, base64 .p12) and
+  `CSC_KEY_PASSWORD`; for notarisation also `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`
+  and `APPLE_TEAM_ID` (an Apple Developer Program membership).
+- Windows: `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` for a code-signing certificate.
+
+On Linux, Ubuntu 24.04 and later block the sandbox the AppImage would use, so the
+AppImage runs without Chromium's process sandbox there (`electron/main.mjs`); the
+`.deb` installs an AppArmor profile instead and keeps the sandbox.
 
 ## How it works
 

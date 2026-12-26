@@ -41,6 +41,7 @@ export const app = createStore({
   draw: null, // { tool: "pen"|"marker"|"text"|"eraser", color, width, size } while drawing on pages
   canUndo: false,
   connectAi: null, // { capability, retry? } the "Connect AI" dialog
+  scan: null, // { bookId, check, read: [pages], dismissed, busy } pages without text (Document AI)
   vault: null, // { mode: "setup"|"change"|"remove", reason? } the passphrase dialog
   explain: null, // { quote, loading, text, error, page, n }
   translation: null, // { quote, loading, text, error, page, lang, cached, n }
