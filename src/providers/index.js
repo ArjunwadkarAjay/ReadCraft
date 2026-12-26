@@ -84,6 +84,19 @@ export const ai = {
     };
   },
 
+  // Speech to text with the first Sarvam connection that has a key (no routing
+  // needed). Null when none is set up: callers fall back to the browser's own.
+  sttConnection() {
+    return getSettings().connections.find((c) => c.type === "sarvam" && c.apiKey) || null;
+  },
+  async transcribe(blob, lang) {
+    const conn = this.sttConnection();
+    if (!conn) throw new Error("Speech to text needs a Sarvam key (Settings → AI providers).");
+    const key = JSON.stringify(conn);
+    if (!cache.has(key)) cache.set(key, FACTORIES[conn.type](conn));
+    return cache.get(key).stt({ blob, lang });
+  },
+
   async image(prompt) {
     const { provider, route } = resolve("image");
     return provider.image({ prompt, model: route.model || undefined });

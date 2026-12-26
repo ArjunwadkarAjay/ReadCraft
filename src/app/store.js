@@ -41,6 +41,8 @@ export const app = createStore({
   explain: null, // { quote, loading, text, error, page, n }
   translation: null, // { quote, loading, text, error, page, lang, cached, n }
   chat: [], // [{ role, content, pending?, error? }]
+  talk: [], // talk to the book: [{ role: "user"|"book", text, pending?, error?, page? }]
+  talkOpen: false,
   listening: false,
   listenStatus: "",
   listenError: "",

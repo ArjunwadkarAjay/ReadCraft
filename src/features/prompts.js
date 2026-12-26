@@ -43,6 +43,25 @@ export function rewriteMessages({ text, style, instruction, context, bookTitle }
   ];
 }
 
+// "Talk to the book": the book answers as itself, from its own pages.
+export function talkMessages({ message, passages, knowledge, history, lang, bookTitle, page, numPages }) {
+  return [
+    {
+      role: "system",
+      content:
+        `You are the book "${bookTitle}" (${numPages} pages), talking with your reader, who is on page ${page}. ` +
+        `Speak as the book itself, in the first person ("On my page 12 I explain…", "In me, the hero…"). Be warm and a little wondrous, but clear. ` +
+        `Answer only from your own pages given below and the reader's notes; when the answer is not in you, say so kindly and suggest what you do cover. Mention page numbers when they help. ` +
+        `Your reply is read aloud: 1-4 short spoken sentences, no Markdown, no lists, unless the reader asks for more. Reply in ${langName(lang)}.`,
+    },
+    ...history,
+    {
+      role: "user",
+      content: `${passages ? `Your pages that may matter:\n${passages}\n\n` : ""}${knowledge ? `The reader's notes:\n${knowledge}\n\n` : ""}The reader says: ${message}`,
+    },
+  ];
+}
+
 export function askMessages({ question, pageText, knowledge, history, lang, bookTitle, page }) {
   return [
     {

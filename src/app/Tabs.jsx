@@ -222,6 +222,16 @@ export function AskTab() {
   };
   return (
     <>
+      <button type="button" className="talk-cta" id="open-talk" onClick={A.openTalk}>
+        <span className="talk-cta-icon">
+          <Icon name="mic" size={20} />
+        </span>
+        <span>
+          <strong>{t("talk.cta")}</strong>
+          <small>{t("talk.ctaSub")}</small>
+        </span>
+        <Icon name="chevronRight" size={18} />
+      </button>
       <div className="chat-log" id="chat-log" ref={log} aria-live="polite">
         {!chat.length && (
           <Empty icon="chat">

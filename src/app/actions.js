@@ -6,7 +6,7 @@ import { PdfViewer } from "../reader/pdfViewer.js";
 import { local, newBook, hashBytes } from "../storage/local.js";
 import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
-import { askMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
+import { askMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
 import { knowledgeAsText, makeNote, download } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
@@ -135,7 +135,7 @@ export async function openBook(book, bytes) {
   if (S().book && S().book.id !== book.id) await persistNow();
   stopListening();
   book.openedAt = Date.now();
-  app.set({ book, chat: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
+  app.set({ book, chat: [], talk: [], talkOpen: false, annot: null, pendingNotes: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
   document.title = `${book.title} · ReadCraft`;
   showView("reader");
   await viewer.open(bytes);
@@ -360,6 +360,58 @@ export async function runListen(text, { continuePages = prefs().autoContinue, la
 }
 
 // ---------- Ask ----------
+// ---------- Talk to the book ----------
+// Pages most related to what the reader said (plain word overlap), plus the
+// page they're on. Page text is read once and cached by the viewer.
+async function pagesFor(message, page) {
+  const words = [...new Set(message.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])];
+  const n = viewer.numPages;
+  const scored = [];
+  for (let p = 1; p <= n; p++) {
+    const text = await viewer.getPageText(p).catch(() => "");
+    const low = text.toLowerCase();
+    let score = p === page ? 2 : Math.abs(p - page) === 1 ? 0.5 : 0;
+    for (const w of words) if (low.includes(w)) score += 1 + Math.min(3, low.split(w).length - 2) * 0.3;
+    if (text) scored.push({ p, text, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  let budget = 7000;
+  const out = [];
+  for (const s of scored.slice(0, 4)) {
+    if (budget <= 0) break;
+    const part = s.text.slice(0, Math.min(budget, 2500));
+    budget -= part.length;
+    out.push({ p: s.p, part });
+  }
+  return out.sort((a, b) => a.p - b.p).map((x) => `[Page ${x.p}]\n${x.part}`).join("\n\n");
+}
+
+export async function talkToBook(message, { lang = prefs().targetLang } = {}) {
+  const m = message.trim();
+  if (!m || !S().book) return;
+  const history = S()
+    .talk.filter((x) => !x.pending && !x.error && x.text)
+    .slice(-8)
+    .map((x) => ({ role: x.role === "book" ? "assistant" : "user", content: x.text }));
+  app.set((s) => ({ talk: [...s.talk, { role: "user", text: m }, { role: "book", pending: true }] }));
+  const replace = (msg) => app.set((s) => ({ talk: [...s.talk.slice(0, -1), msg] }));
+  try {
+    const page = viewer.currentPage;
+    const passages = await pagesFor(m, page);
+    const text = stripThinkingTags(
+      await ai.chat(talkMessages({ message: m, passages, knowledge: knowledgeAsText(S().book, { max: 1500 }), history, lang, bookTitle: title(), page, numPages: viewer.numPages })),
+    );
+    replace({ role: "book", text, page, question: m, lang, at: Date.now() });
+    return text;
+  } catch (e) {
+    replace({ role: "book", error: e.message });
+    throw e;
+  }
+}
+const stripThinkingTags = (s) => s.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/[*_#`]/g, "").trim();
+
+export const openTalk = () => app.set({ talkOpen: true, toolbar: null });
+
 export async function askQuestion(question) {
   const q = question.trim();
   if (!q || !S().book) return;

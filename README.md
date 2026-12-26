@@ -62,6 +62,10 @@ Non-secret defaults can be set at build time with `VITE_*` variables (see `.env.
 
 ## Look and feel
 
+- **Talk to the book.** Speak or write to it, and the book answers as itself, in the first person, from the pages that matter to your question. Replies appear like ink on paper and are read aloud. Turn on "Keep talking" for a hands-free conversation. Speech-to-text uses Sarvam (English and 22 Indian languages), or the browser's own recognition without a Sarvam key.
+- **Your notes on the PDF.** Notes, explanations, translations and answers get an icon beside their passage, and tapping it opens them. Translations can sit over the original text. The eye button hides it all.
+- **Rewrite** any passage: simpler, shorter, clearer, more formal, friendlier, as bullets, or your own instruction. The new text appears over the original. Hold it to peek at the original, switch per passage from its card, or choose for all in Settings → Reading.
+- **Zoom** to fit the width, fit the whole page on screen, or a fixed size, from the zoom menu or by pinching.
 - **First-run setup** walks you through the app language, an AI provider (Sarvam, or any OpenAI-compatible service such as OpenRouter, plus optional Hugging Face for story pictures) and where to keep the library (this device, Google Drive or GitHub). Every step can be skipped, and you can run it again from Settings → About.
 - **One neutral look**, black on white or white on black, **light by default**, with dark or follow-the-system mode in Settings → Appearance or from the top bar. There are no colour themes to pick.
 - **Interface language**: English and Hindi are built in. Any other Indian language can be generated once with your AI provider (**Settings → Appearance → Generate with AI**) and is then saved on the device. Urdu, Kashmiri and Sindhi switch the layout to right-to-left.

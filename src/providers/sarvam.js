@@ -24,6 +24,7 @@ export const SARVAM_VOICES = [
   "anand", "tanya", "tarun", "sunny", "mani", "gokul", "vijay", "shruti", "suhani", "mohit", "kavitha",
   "rehan", "soham", "rupali",
 ];
+const STT_LANGS = ["hi-IN", "bn-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN", "en-IN", "gu-IN", "as-IN", "ur-IN", "ne-IN", "kok-IN", "ks-IN", "sd-IN", "sa-IN", "sat-IN", "mni-IN", "brx-IN", "mai-IN", "doi-IN"];
 const MAYURA_LANGS = ["bn-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"];
 
 export function createSarvamProvider(conn) {
@@ -65,6 +66,14 @@ export function createSarvamProvider(conn) {
       }
       const res = await client.textToSpeech.convert({ text, language_code: lang, speaker: voice, model });
       return clipFromBlob(base64ToBlob(res.audios[0], "audio/wav"));
+    },
+
+    // Speech to text (saaras): English and 22 Indian languages. lang "unknown" detects it.
+    async stt({ blob, lang = "unknown", model = "saaras:v4" }) {
+      const ext = /ogg/.test(blob.type) ? "ogg" : /mp4|aac/.test(blob.type) ? "m4a" : /wav/.test(blob.type) ? "wav" : "webm";
+      const file = new File([blob], `speech.${ext}`, { type: blob.type || "audio/webm" });
+      const res = await client.speechToText.transcribe({ file, model, mode: "transcribe", language_code: STT_LANGS.includes(lang) ? lang : "unknown" });
+      return { text: (res.transcript || "").trim(), lang: res.language_code || lang };
     },
   };
 }

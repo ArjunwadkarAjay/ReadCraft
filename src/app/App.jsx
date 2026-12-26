@@ -13,6 +13,7 @@ import { Settings } from "./Settings.jsx";
 import { syncLine, useSync } from "./Connect.jsx";
 import { AgentTools } from "./AgentTools.jsx";
 import { Onboarding } from "./Onboarding.jsx";
+import { TalkDialog } from "./Talk.jsx";
 import { Icon, IconBtn } from "./ui.jsx";
 
 function ViewSwitch() {
@@ -138,6 +139,7 @@ export function App() {
       <AddDialog />
       <Settings />
       <Onboarding />
+      <TalkDialog />
       <AskDialog />
       <Menu />
       <Toasts />
