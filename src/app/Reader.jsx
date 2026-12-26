@@ -5,7 +5,8 @@ import { LEVELS } from "../features/prompts.js";
 import { t } from "../i18n/index.js";
 import { app, ask, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { PHONE, useMedia, useSettings } from "./hooks.js";
-import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf } from "./actions.js";
+import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf, readWithDocAi, dismissScan } from "./actions.js";
+import { candidates } from "../reader/docai.js";
 import { addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, stepPage, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
 import { REWRITE_STYLES } from "../features/prompts.js";
 import { Icon, IconBtn, Markdown, LangOptions } from "./ui.jsx";
@@ -29,6 +30,8 @@ function Dock() {
   const annotsOn = useStore((s) => s.annotsOn);
   const draw = useStore((s) => s.draw);
   const flow = useStore((s) => Boolean(s.book?.format && s.book.format !== "pdf"));
+  const scan = useStore((s) => s.scan);
+  const unread = scan ? candidates(scan.check, Object.fromEntries(scan.read.map((n) => [n, 1]))).length : 0;
   return (
     <div className="dock glass" id="dock">
       <IconBtn className="sm" id="prev" icon="chevronLeft" size={18} tip={t("tip.prev")} onClick={() => stepPage(-1)} />
@@ -55,6 +58,9 @@ function Dock() {
               : [
                   { label: t("rotate.right"), icon: "rotateCw", action: () => rotateBook(1) },
                   { label: t("rotate.left"), icon: "rotateCcw", action: () => rotateBook(-1) },
+                  { sep: true },
+                  { label: t("docai.readPage"), icon: "scan", action: () => readWithDocAi([page]) },
+                  ...(unread ? [{ label: t("docai.readAll", { n: unread }), icon: "scan", action: () => readWithDocAi() }] : []),
                   { sep: true },
                 ]),
             ...[0.5, 0.75, 1, 1.25, 1.5, 2].map((z) => ({ label: `${z * 100}%`, active: !fit && Math.abs(zoom - z) < 0.005, action: () => setZoom(z) })),
@@ -518,6 +524,38 @@ function DrawBar() {
   );
 }
 
+// Pages without usable text (scans, pictures, tables): offer Sarvam Document AI.
+function ScanNotice() {
+  const scan = useStore((s) => s.scan);
+  const bookId = useStore((s) => s.book?.id);
+  if (!scan || scan.bookId !== bookId) return null;
+  if (scan.busy)
+    return (
+      <div className="scan-notice glass" id="scan-notice" role="status">
+        <Icon name="scan" size={16} />
+        <div className="grow">
+          <strong>{t("docai.reading", { done: scan.busy.done, total: scan.busy.total })}</strong>
+          <progress max={scan.busy.total} value={scan.busy.done} />
+        </div>
+        <IconBtn className="xs" icon="x" size={15} tip={t("srch.stop")} onClick={scan.busy.stop} />
+      </div>
+    );
+  const left = candidates(scan.check, Object.fromEntries(scan.read.map((n) => [n, 1])));
+  if (!left.length || scan.dismissed) return null;
+  const figures = left.filter((n) => scan.check.figure.includes(n)).length;
+  const scans = left.length - figures;
+  return (
+    <div className="scan-notice glass" id="scan-notice" role="status">
+      <Icon name="scan" size={16} />
+      <p className="grow">{[scans && t("docai.noticeScan", { n: scans }), figures && t("docai.noticeFigure", { n: figures })].filter(Boolean).join(" · ")}</p>
+      <button type="button" className="btn primary sm" id="scan-read" onClick={() => readWithDocAi()}>
+        {t("docai.read")}
+      </button>
+      <IconBtn className="xs" id="scan-dismiss" icon="x" size={15} tip={t("docai.notNow")} onClick={dismissScan} />
+    </div>
+  );
+}
+
 export function ReaderView({ hidden }) {
   const open = useStore((s) => s.panelOpen);
   const stageRef = useRef(null);
@@ -544,6 +582,7 @@ export function ReaderView({ hidden }) {
     <section className={`view reader-view${open ? "" : " panel-closed"}`} id="view-reader" hidden={hidden}>
       <div className="stage" id="stage" ref={stageRef}>
         <div id="viewer" className="viewer" ref={viewerRef} />
+        <ScanNotice />
         <Dock />
         <DrawBar />
         <SelectionToolbar stageRef={stageRef} panelRef={panelRef} />

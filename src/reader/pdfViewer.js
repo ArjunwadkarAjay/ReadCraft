@@ -73,6 +73,7 @@ export class PdfViewer {
     this.currentPage = 1;
     this.highlights = []; // { page, rects:[{x,y,w,h}] normalised 0..1, color, id }
     this.textCache = new Map();
+    this.readPages = {};
     this.rotation = 0; // extra clockwise turn chosen by the reader (0/90/180/270)
     this.marks = new MarkLayer(this); // drawings and text boxes
 
@@ -267,11 +268,59 @@ export class PdfViewer {
     this.container.classList.remove("flow", "comic");
     this.pages = [];
     this.textCache.clear();
+    this.readPages = {};
     this.container.innerHTML = "";
   }
 
   get numPages() {
     return this.pdf?.numPages ?? 0;
+  }
+
+  // Pages read with Document AI (see docai.js): { n: { kind, text, blocks } }.
+  // Their text replaces the PDF's own, and pages that had no usable text get a
+  // selectable layer, so Explain, Translate and notes work on them too.
+  setReadPages(pages = {}) {
+    const before = this.readPages || {};
+    this.readPages = pages;
+    for (const n of new Set([...Object.keys(before), ...Object.keys(pages)].map(Number))) {
+      this.textCache.delete(n);
+      if (this.pages[n]?.rendered) this.release(n);
+    }
+  }
+
+  addReadLayer(layer, n, viewport) {
+    const turn = ((this.rotation || 0) % 360 + 360) % 360;
+    const W = viewport.width;
+    const H = viewport.height;
+    // Boxes are relative to the page as Sarvam saw it, before the reader's rotation.
+    const [w, h] = turn % 180 ? [H, W] : [W, H];
+    const box = document.createElement("div");
+    box.className = "read-layer";
+    Object.assign(box.style, { width: `${w}px`, height: `${h}px`, left: `${(W - w) / 2}px`, top: `${(H - h) / 2}px`, transform: turn ? `rotate(${turn}deg)` : "" });
+    for (const b of this.readPages[n].blocks) {
+      if (b.box?.length !== 4 || /^\[(Picture|Photo|Chart|Diagram|Advert|Signature): /.test(b.text)) continue;
+      const [x1, y1, x2, y2] = b.box;
+      const bw = (x2 - x1) * w;
+      const bh = (y2 - y1) * h;
+      if (bw <= 1 || bh <= 1) continue;
+      // Big enough to fill the box when wrapped, never taller than one line of it.
+      const size = Math.max(4, Math.min(bh / 1.2, Math.sqrt((bw * bh) / (0.6 * Math.max(1, b.text.length)))));
+      const d = document.createElement("div");
+      d.className = "read-block";
+      Object.assign(d.style, { left: `${x1 * w}px`, top: `${y1 * h}px`, width: `${bw}px`, height: `${bh}px`, fontSize: `${size}px` });
+      d.textContent = b.text;
+      box.append(d);
+    }
+    layer.append(box);
+  }
+
+  // Which pages have no usable text (see docai.js). Pages on screen keep their drawing.
+  async checkPages(opts = {}) {
+    if (!this.pdf || this.flow) return null;
+    const pdf = this.pdf;
+    const { checkPages } = await import("./docai.js");
+    const idle = () => new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 400 }) : setTimeout(r, 30)));
+    return checkPages(pdf, { ...opts, OPS: pdfjsLib.OPS, pause: idle, keep: (n) => this.pdf === pdf && (this.pages[n]?.rendered || this.pages[n]?.rendering) });
   }
 
   async renderPage(n) {
@@ -338,6 +387,7 @@ export class PdfViewer {
       el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
       const textContent = await page.getTextContent();
       await new pdfjsLib.TextLayer({ textContentSource: textContent, container: textLayerEl, viewport }).render();
+      if (this.readPages[n]?.blocks && this.readPages[n].kind !== "figure") this.addReadLayer(textLayerEl, n, viewport);
       enableTextSelection(textLayerEl);
     } catch (e) {
       slot.rendering = false;
@@ -522,6 +572,7 @@ export class PdfViewer {
 
   async getPageText(n) {
     if (this.flow) return this.flow.pages[n - 1]?.text || "";
+    if (this.readPages[n]?.text) return this.readPages[n].text;
     if (this.textCache.has(n)) return this.textCache.get(n);
     const page = await this.pdf.getPage(n);
     const tc = await page.getTextContent();

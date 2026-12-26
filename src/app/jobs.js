@@ -3,6 +3,7 @@
 // rest wait in line. Results go where the one-page features put them (notes,
 // translations, stories), tagged with the job, so they sync and export the
 // same way. Jobs themselves are kept on this device only.
+import { saved as savedReading } from "../reader/docai.js";
 import { ai, isConfigured } from "../providers/index.js";
 import { local } from "../storage/local.js";
 import { connected, fetchBookFile } from "../storage/sync.js";
@@ -103,11 +104,15 @@ async function openPages(bookId) {
   if (!bytes) throw new Error(t("err.missingFile"));
   const book = await local.getBook(bookId);
   const doc = await loadBookText(bytes, book?.format || detectFormat(bytes, book?.title));
+  // Pages read with Document AI (scans, pictures, tables) use that text.
+  const read = (await savedReading(bookId)).pages || {};
+  const pageText = (n) => (read[n]?.text ? Promise.resolve(read[n].text) : doc.pageText(n));
   return {
     ...doc,
+    pageText,
     async range(a, b) {
       const out = [];
-      for (let n = a; n <= b; n++) out.push(await doc.pageText(n));
+      for (let n = a; n <= b; n++) out.push(await pageText(n));
       return out.join("\n\n");
     },
   };

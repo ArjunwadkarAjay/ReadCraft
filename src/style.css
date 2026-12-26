@@ -1517,3 +1517,17 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent-text)
 .lang-picker select { width: 100%; }
 .lang-need { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface-2); }
 .lang-need .field-hint { flex: 1 1 220px; margin: 0; }
+
+/* Pages without text: Sarvam Document AI offer and progress, top of the page area */
+.scan-notice { position: absolute; z-index: 7; left: 50%; top: 14px; translate: -50% 0; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(560px, calc(100% - 24px)); padding: 8px 8px 8px 14px; border-radius: var(--r-m); box-shadow: var(--shadow-l); font-size: 0.86rem; animation: fade-up var(--med) var(--ease) both; }
+.scan-notice > svg { color: var(--accent); flex: none; }
+.scan-notice .grow { flex: 1; min-width: 0; margin: 0; line-height: 1.4; }
+.scan-notice div.grow { display: flex; flex-direction: column; gap: 6px; min-width: 200px; }
+.scan-notice progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.scan-notice .btn { flex: none; }
+/* Text read from a scanned page: invisible, selectable, over the words in the picture */
+.textLayer .read-layer { position: absolute; transform-origin: center; }
+.textLayer .read-block { position: absolute; color: transparent; line-height: 1.2; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+@media (max-width: 760px) {
+  .scan-notice { top: 8px; font-size: 0.8rem; gap: 8px; padding: 6px 6px 6px 10px; }
+}

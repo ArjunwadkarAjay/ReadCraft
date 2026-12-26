@@ -12,6 +12,7 @@ import { Library } from "../features/library.js";
 import { askMessages, libraryMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
 import { makeNote, download } from "../features/knowledge.js";
 import * as search from "../search/index.js";
+import * as docai from "../reader/docai.js";
 import { embedder } from "../search/embed.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
@@ -176,6 +177,7 @@ export async function openBook(book, bytes) {
   if (book.lastPage > 1) setTimeout(() => viewer.goTo(book.lastPage), 60);
   if (panelCovers()) setPanel(false);
   bump();
+  prepareScanned(book).catch((e) => console.warn("docai: page check failed", e));
 }
 
 export async function addAndOpen(bytes, meta) {
@@ -295,6 +297,7 @@ export async function deleteItem(item) {
     await local.deleteBook(id);
     forgetThumb(id);
     search.forgetBook(id);
+    docai.forget(id);
     delete library.placements[`book:${id}`];
     await library.save();
     if (S().book?.id === id) closeBook();
@@ -617,6 +620,91 @@ export async function indexForMeaning(ids) {
 export async function stopMeaning(id) {
   await search.forgetMeaning(id);
   app.set({ searchRev: S().searchRev + 1 });
+}
+
+// ---------- Pages without text: Sarvam Document AI ----------
+// Scanned pages, pages whose text is unreadable, and pages whose pictures or
+// tables have no text are found when a PDF is opened (once per book, in the
+// background). Nothing is sent until the reader agrees; see reader/docai.js.
+const sarvamConn = () => getSettings().connections.find((c) => c.type === "sarvam" && c.apiKey);
+const readMap = (sc) => Object.fromEntries((sc?.read || []).map((n) => [n, 1]));
+const setScan = (bookId, patch) => app.set((s) => ({ scan: s.scan?.bookId === bookId ? { ...s.scan, ...patch } : s.scan }));
+let checking = null;
+
+async function prepareScanned(book) {
+  checking?.abort();
+  checking = null;
+  if ((book.format || "pdf") !== "pdf") return app.set({ scan: null });
+  const r = await docai.saved(book.id);
+  if (S().book?.id !== book.id) return;
+  viewer.setReadPages(r.pages);
+  app.set({ scan: { bookId: book.id, check: r.check, read: Object.keys(r.pages).map(Number), dismissed: r.dismissed, busy: null } });
+  if (r.check && r.check.pages === viewer.numPages) return;
+  const ctl = new AbortController();
+  checking = ctl;
+  const check = await viewer.checkPages({ signal: ctl.signal }).catch(() => null); // the book was closed meanwhile
+  if (!check || ctl.signal.aborted || S().book?.id !== book.id) return;
+  await docai.save(book.id, { check });
+  setScan(book.id, { check });
+}
+
+export async function dismissScan() {
+  const sc = S().scan;
+  if (!sc) return;
+  setScan(sc.bookId, { dismissed: true });
+  await docai.save(sc.bookId, { dismissed: true });
+}
+
+// Read pages with Document AI: the given ones, or every page that needs it.
+export async function readWithDocAi(pages) {
+  const book = S().book;
+  const sc = S().scan;
+  if (!book || !sc || sc.bookId !== book.id) return;
+  if (sc.busy) return toast(t("docai.busy"), "info");
+  const conn = sarvamConn();
+  if (!conn) {
+    if (await confirmAsk({ title: t("docai.title"), message: t("docai.needKey"), ok: t("docai.addKey") })) openSettings("providers");
+    return;
+  }
+  const list = pages || docai.candidates(sc.check, readMap(sc));
+  if (!list.length) return toast(t("docai.nothing"), "info");
+  const check = sc.check || { scan: [], garbled: [], figure: [] };
+  const figure = list.filter((n) => check.figure.includes(n)).length;
+  const cost = (list.length * docai.PRICE_PER_PAGE).toFixed(2);
+  const message = pages ? t("docai.confirmPage", { page: pages.join(", "), cost }) : t("docai.confirm", { n: list.length, scan: list.length - figure, figure, cost });
+  if (!(await confirmAsk({ title: t("docai.title"), message: `${message}\n\n${t("docai.privacy")}`, ok: t("docai.go", { n: list.length }) }))) return;
+  const bytes = await local.getFile(book.id);
+  if (!bytes) return toast(t("err.missingFile"), "error");
+  const ctl = new AbortController();
+  const busy = (done) => setScan(book.id, { busy: { done, total: list.length, stop: () => ctl.abort() } });
+  const kind = (n) => (check.figure.includes(n) ? "figure" : check.scan.includes(n) || check.garbled.includes(n) ? "scan" : "page");
+  busy(0);
+  let got = 0;
+  try {
+    const res = await docai.readPages(bytes, list, {
+      conn,
+      language: docai.parseLanguage(prefs().sourceLang),
+      signal: ctl.signal,
+      onProgress: busy,
+      // Each part is kept as soon as it's back.
+      onPages: async (part) => {
+        for (const n of Object.keys(part)) part[n].kind = kind(Number(n));
+        got += Object.keys(part).length;
+        const next = await docai.save(book.id, { pages: { ...(await docai.saved(book.id)).pages, ...part } });
+        search.forgetText(book.id);
+        if (S().book?.id === book.id) viewer.setReadPages(next.pages);
+        setScan(book.id, { read: Object.keys(next.pages).map(Number) });
+        app.set({ searchRev: S().searchRev + 1 });
+      },
+    });
+    toast(res.failed.length ? t("docai.partly", { n: got, failed: res.failed.length }) : t("docai.done", { n: got }), res.failed.length ? "info" : "success");
+  } catch (e) {
+    if (e.name === "AbortError") {
+      if (got) toast(t("docai.done", { n: got }), "success");
+    } else toast(e.message, "error");
+  } finally {
+    setScan(book.id, { busy: null });
+  }
 }
 
 // ---------- Knowledge ----------

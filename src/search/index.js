@@ -15,6 +15,7 @@
 import { local } from "../storage/local.js";
 import { detectFormat } from "../formats/index.js";
 import { embedder, normalize } from "./embed.js";
+import { overlay } from "../reader/docai.js";
 
 const PASSAGE = 900; // characters, about 150 words; passages overlap a little
 const OVERLAP = 150;
@@ -36,7 +37,8 @@ export async function pageTexts(book, { onProgress } = {}) {
   if (reading.has(book.id)) return reading.get(book.id);
   const job = (async () => {
     const kept = await local.getMeta(`text-${book.id}`).catch(() => null);
-    if (kept?.pages) return kept.pages;
+    // Pages read with Document AI (scans, pictures, tables) replace the PDF's own text.
+    if (kept?.pages) return overlay(book.id, kept.pages);
     const live = source.live(book.id);
     let pages;
     if (live) {
@@ -56,7 +58,7 @@ export async function pageTexts(book, { onProgress } = {}) {
       if (!pages) return null;
     }
     await local.putMeta(`text-${book.id}`, { v: 1, pages }, { quiet: true }).catch(() => {});
-    return pages;
+    return overlay(book.id, pages);
   })().then(
     (pages) => {
       reading.delete(book.id);
@@ -268,6 +270,12 @@ export async function forgetMeaning(id) {
 }
 
 // A deleted book: drop its text and vectors.
+// The book's page text changed (pages read with Document AI): read it again.
+export function forgetText(id) {
+  texts.delete(id);
+  indexes.delete(id);
+}
+
 export async function forgetBook(id) {
   texts.delete(id);
   indexes.delete(id);
