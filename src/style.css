@@ -1033,3 +1033,40 @@ dialog.modal.ob .modal-foot { position: static; }
   .ob-top { padding: 14px 12px 0 16px; }
   .ob-choice-body { padding: 0 14px 14px; }
 }
+
+/* ---------- notes, translations and rewrites on the page ---------- */
+.annot-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.viewer.annots-off .annot-layer, .viewer.annots-off .highlight-layer { display: none; }
+.annot-pin { pointer-events: auto; position: absolute; width: 22px; height: 22px; margin: -11px 0 0 2px; padding: 0; display: grid; place-items: center;
+  border-radius: 50%; border: 1px solid rgb(0 0 0 / 0.12); background: #fff; color: #171717; box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+  cursor: pointer; transition: transform var(--fast) var(--spring), background var(--fast); animation: pin-in 260ms var(--spring) both; }
+.annot-pin:hover { transform: scale(1.12); }
+.annot-pin.kind-note { background: #fff4c2; }
+.annot-pin.kind-translation, .annot-pin.kind-rewrite { background: #e8f1ff; color: #0058c4; }
+.annot-pin.on { background: #0070f3; color: #fff; border-color: transparent; }
+@media (pointer: coarse) { .annot-pin { width: 26px; height: 26px; margin-top: -13px; } .annot-pin::after { content: ""; position: absolute; inset: -8px; } }
+@keyframes pin-in { from { transform: scale(0.3); opacity: 0; } }
+.annot-over { pointer-events: auto; position: absolute; margin: -2px; padding: 2px 3px; box-sizing: content-box; overflow: hidden; display: block; text-align: start;
+  border: 0; border-radius: 3px; background: #fffdf6; color: #171717; box-shadow: 0 0 0 1px rgb(0 112 243 / 0.35), 0 2px 10px rgb(0 0 0 / 0.08); cursor: pointer;
+  font-family: Georgia, "Noto Serif", "Noto Serif Devanagari", serif; line-height: 1.22; animation: fade-in var(--med) var(--ease) both; }
+.annot-over { transition: opacity var(--fast); -webkit-touch-callout: none; user-select: none; }
+.annot-over.peek { opacity: 0; }
+@media (hover: hover) { .annot-over:hover::after { content: attr(data-hint); position: absolute; right: 2px; bottom: calc(100% + 2px); font: 500 10px/1.4 var(--font, system-ui); color: #555; background: #fff; padding: 1px 5px; border-radius: 4px; box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); white-space: nowrap; } }
+.annot-over.grow { overflow: visible; height: auto !important; min-height: 1em; z-index: 2; }
+.annot-over-text { display: block; white-space: pre-line; overflow-wrap: anywhere; }
+.annot-over.pending { background: linear-gradient(90deg, #f3f6fb 0%, #e3ecf9 50%, #f3f6fb 100%) 0 0 / 200% 100%; animation: shimmer 1.2s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.annot-card { position: absolute; z-index: 30; width: min(360px, calc(100% - 24px)); max-height: min(60%, 420px); display: flex; flex-direction: column; gap: 10px; padding: 12px 14px;
+  border: 1px solid var(--line-2); border-radius: var(--r-l); background: var(--surface); box-shadow: var(--shadow-l); animation: fade-up var(--med) var(--ease) both; }
+.annot-card header { display: flex; align-items: center; gap: 8px; }
+.annot-card header strong { font-size: 0.92rem; }
+.annot-card header small { color: var(--muted); flex: 1; }
+.annot-card-icon { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); }
+.annot-card .source { margin: 0; font-size: 0.84rem; max-height: 4.6em; overflow: hidden; }
+.annot-card-body { overflow: auto; min-height: 0; font-size: 0.92rem; }
+.annot-card-body .prose > :first-child { margin-top: 0; }
+.annot-card footer { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 8px; }
+.annots-toggle:not(.on) { color: var(--muted); opacity: 0.7; }
+@media (max-width: 760px) {
+  .annot-card { left: 10px !important; right: 10px; width: auto; bottom: 84px; top: auto !important; max-height: 55%; }
+}

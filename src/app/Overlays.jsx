@@ -75,7 +75,7 @@ export function AskDialog() {
           <h3 id="ask-title">{a.title}</h3>
           {a.message && <p className="field-hint">{a.message}</p>}
           {a.quote && <blockquote className="source">{a.quote}</blockquote>}
-          {a.input != null && <input ref={input} id="ask-input" value={value} onChange={(e) => setValue(e.target.value)} aria-label={a.title} />}
+          {a.input != null && <input ref={input} id="ask-input" placeholder={a.placeholder} value={value} onChange={(e) => setValue(e.target.value)} aria-label={a.title} />}
           {a.textarea != null && <textarea ref={input} id="ask-text" rows={4} value={value} onChange={(e) => setValue(e.target.value)} aria-label={a.title} />}
           <footer className="row end">
             <Btn className="ghost" label={t("common.cancel")} onClick={() => done(false)} />

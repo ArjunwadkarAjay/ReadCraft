@@ -2,8 +2,13 @@
 // Markdown/JSON that can be pasted into any AI as context.
 import { langName } from "../config.js";
 
-export function makeNote({ page, quote = "", note = "", kind = "note", lang, rects = [] }) {
-  return { id: crypto.randomUUID(), page, quote, note, kind, lang, rects, createdAt: new Date().toISOString(), tags: [] };
+// rects: where the quote is on the page (0..1), so it is marked on the PDF.
+// overlay: show the note's text over the passage (translations and rewrites).
+export function makeNote({ page, quote = "", note = "", kind = "note", lang, rects = [], overlay, style }) {
+  const n = { id: crypto.randomUUID(), page, quote, note, kind, lang, rects, createdAt: new Date().toISOString(), tags: [] };
+  if (overlay) n.overlay = true;
+  if (style) n.style = style;
+  return n;
 }
 
 export function knowledgeAsText(book, { max = Infinity } = {}) {

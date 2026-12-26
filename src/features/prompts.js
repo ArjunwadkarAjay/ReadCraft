@@ -20,6 +20,29 @@ export function explainMessages({ text, context, level, lang, bookTitle }) {
   ];
 }
 
+// Rewrite a passage in place. Keeps the passage's language unless told otherwise.
+export const REWRITE_STYLES = {
+  simpler: "in simpler words that a 12-year-old can follow, keeping every fact",
+  shorter: "much shorter, keeping only what matters",
+  clearer: "more clearly, fixing awkward or confusing sentences",
+  formal: "in a more formal, polished tone",
+  casual: "in a friendly, conversational tone",
+  bullets: "as a few short bullet points",
+};
+export function rewriteMessages({ text, style, instruction, context, bookTitle }) {
+  const how = instruction ? `following this instruction: ${instruction}` : REWRITE_STYLES[style] || REWRITE_STYLES.simpler;
+  return [
+    {
+      role: "system",
+      content:
+        `You rewrite passages from "${bookTitle}" so they can be shown in place of the original. Rewrite the passage ${how}. ` +
+        `Keep the passage's language unless the instruction asks for another. Do not add facts, comments, titles or quotes. Reply with the rewritten passage only` +
+        `${style === "bullets" ? ", as Markdown bullets" : ", as plain text"}.`,
+    },
+    { role: "user", content: `${context ? `Surrounding context (do not rewrite):\n${context.slice(0, 2000)}\n\n` : ""}Passage:\n${text}` },
+  ];
+}
+
 export function askMessages({ question, pageText, knowledge, history, lang, bookTitle, page }) {
   return [
     {

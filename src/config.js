@@ -58,7 +58,7 @@ function defaults() {
       image: { connection: pick(env.VITE_IMAGE_PROVIDER, null), model: "" },
     },
     fallbackChatModel: env.VITE_OPENAI_MODEL || "openai/gpt-4o-mini",
-    reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true },
+    reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true, pageText: "changed" },
     appearance: { mode: "light", uiLang: "en" },
     storage: {
       // The library always lives on this device first (IndexedDB, or files on desktop).

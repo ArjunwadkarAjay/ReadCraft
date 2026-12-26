@@ -31,8 +31,9 @@ function ResultCard({ r, note, actions, id }) {
   );
 }
 
-const ResultButtons = ({ onSave, onListen, onCopy, onRedo }) => (
+const ResultButtons = ({ onSave, onListen, onCopy, onRedo, extra }) => (
   <>
+    {extra}
     <IconBtn className="sm" data-act="save" icon="bookmarkPlus" size={18} tip={t("act.save")} onClick={onSave} />
     <IconBtn className="sm" data-act="listen" icon="headphones" size={18} tip={t("act.listen")} onClick={onListen} />
     <IconBtn className="sm" data-act="copy" icon="copy" size={18} tip={t("common.copy")} onClick={onCopy} />
@@ -63,7 +64,7 @@ export function ExplainTab() {
             body: <Markdown text={x.text} id="explain-out" />,
             buttons: (
               <ResultButtons
-                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "explanation", lang: lang() })}
+                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "explanation", lang: lang(), rects: x.rects })}
                 onListen={() => A.runListen(stripMd(x.text), { continuePages: false, lang: lang() })}
                 onCopy={() => copy(x.text)}
                 onRedo={() => quiet(A.runExplain(x.quote || null, x.page))}
@@ -126,7 +127,25 @@ export function TranslateTab() {
             ),
             buttons: (
               <ResultButtons
-                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang })}
+                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang, rects: x.rects })}
+                extra={
+                  x.rects?.length > 0 && (
+                    <Btn
+                      className="sm"
+                      id="translate-onpage"
+                      icon="eye"
+                      iconSize={15}
+                      label={t("annot.showOnPage")}
+                      onClick={() => {
+                        const n = A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang, rects: x.rects, overlay: true });
+                        A.showOnPage(n.id, true); // shown even when the setting says "original": this was asked for
+                        if (!app.get().annotsOn) A.setAnnotationsOn(true);
+                        // Phones: the sheet covers the page, so close it to show the result.
+                        if (matchMedia("(max-width: 760px)").matches) A.setPanel(false);
+                      }}
+                    />
+                  )
+                }
                 onListen={() => A.runListen(x.text, { continuePages: false, lang: x.lang })}
                 onCopy={() => copy(x.text)}
                 onRedo={() => {

@@ -6,7 +6,7 @@ import { PdfViewer } from "../reader/pdfViewer.js";
 import { local, newBook, hashBytes } from "../storage/local.js";
 import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
-import { askMessages, explainMessages, parseJson, storyMessages, summaryMessages } from "../features/prompts.js";
+import { askMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
 import { knowledgeAsText, makeNote, download } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
@@ -32,10 +32,38 @@ const title = () => S().book?.title || "this document";
 const bump = () => app.set((s) => ({ rev: s.rev + 1 }));
 const bumpLib = () => app.set((s) => ({ libRev: s.libRev + 1 }));
 const phone = () => matchMedia("(max-width: 760px), (max-width: 1100px) and (orientation: portrait)").matches;
-export const highlights = () => (S().book?.notes || []).filter((n) => n.rects?.length);
+// Whether the page shows a note's text over its passage. Rewrites (and
+// translations put on the page) follow Settings → Reading → "On the page",
+// unless that one passage was switched from its card (note.show).
+export const showsChanged = (n) => (n.show ? n.show === "changed" : (n.kind === "rewrite" || Boolean(n.overlay)) && prefs().pageText !== "original");
+export const highlights = () =>
+  [...(S().book?.notes || []), ...S().pendingNotes].filter((n) => n.rects?.length).map((n) => ({ ...n, overlayOn: n.pending || showsChanged(n) }));
+
+// One passage: show its changed text or the original.
+export function showOnPage(id, changed) {
+  const n = S().book.notes.find((x) => x.id === id);
+  if (!n) return;
+  updateNote(id, { show: changed ? "changed" : "original", ...(changed && n.kind === "translation" ? { overlay: true } : {}) });
+}
+
+// The app-wide choice; clears per-passage choices in the open book so all follow it.
+export function setPageText(mode) {
+  const s = structuredClone(getSettings());
+  s.reading.pageText = mode;
+  saveSettings(s);
+  const b = S().book;
+  if (b) {
+    for (const n of b.notes) delete n.show;
+    persistSoon();
+    viewer?.setHighlights(highlights());
+    bump();
+  }
+}
 
 export function attachViewer(el) {
   viewer = new PdfViewer(el, {
+    peekHint: () => t("annot.peekHint"),
+    onAnnotation: (id, button) => app.set({ annot: { id, at: button.getBoundingClientRect() }, toolbar: null }),
     onScaleChange: (zoom, fit) => {
       app.set({ zoom, zoomFit: fit });
       viewer?.setHighlights(highlights());
@@ -49,6 +77,9 @@ export function attachViewer(el) {
       }
     },
   });
+  viewer.setAnnotationsVisible(S().annotsOn);
+  // A card opened from an icon belongs to that spot on the page: close it on scroll.
+  el.addEventListener("scroll", () => S().annot && app.set({ annot: null }), { passive: true });
   return viewer;
 }
 
@@ -239,13 +270,13 @@ export function toggleTheme() {
 export const openSettings = (section) => app.set({ settingsOpen: true, ...(section ? { settingsSection: section } : {}) });
 
 // ---------- Explain ----------
-export async function runExplain(quote, page = viewer.currentPage) {
+export async function runExplain(quote, page = viewer.currentPage, rects = []) {
   quote = quote || "";
-  app.set({ explain: { quote, loading: true, page, n: Date.now() } });
+  app.set({ explain: { quote, loading: true, page, rects, n: Date.now() } });
   try {
     const pageText = await viewer.getPageText(page);
     const text = await ai.chat(explainMessages({ text: quote || pageText, context: quote ? pageText : "", level: prefs().level, lang: prefs().targetLang, bookTitle: title() }));
-    app.set({ explain: { quote, text, page, n: Date.now() } });
+    app.set({ explain: { quote, text, page, rects, n: Date.now() } });
     return text;
   } catch (e) {
     app.set({ explain: { quote, error: e.message, page, n: Date.now() } });
@@ -254,7 +285,7 @@ export async function runExplain(quote, page = viewer.currentPage) {
 }
 
 // ---------- Translate ----------
-export async function runTranslate(text, page = viewer.currentPage) {
+export async function runTranslate(text, page = viewer.currentPage, rects = []) {
   const { sourceLang: source, targetLang: target } = prefs();
   const quote = text || "";
   if (!text) {
@@ -264,12 +295,12 @@ export async function runTranslate(text, page = viewer.currentPage) {
       return cached.text;
     }
   }
-  app.set({ translation: { quote, loading: true, page, lang: target, n: Date.now() } });
+  app.set({ translation: { quote, loading: true, page, lang: target, rects, n: Date.now() } });
   try {
     const input = text || (await viewer.getPageText(page));
     const out = await ai.translate(input, { source, target });
     const createdAt = new Date().toISOString();
-    app.set({ translation: { text: out, page, quote, lang: target, createdAt, n: Date.now() } });
+    app.set({ translation: { text: out, page, quote, lang: target, rects, createdAt, n: Date.now() } });
     if (!text) {
       const b = S().book;
       b.translations = b.translations.filter((x) => !(x.page === page && x.lang === target));
@@ -357,6 +388,51 @@ export function addNote(fields) {
   toast(t("kb.saved", { page: note.page }), "success");
   return note;
 }
+export function updateNote(id, patch) {
+  const n = S().book.notes.find((x) => x.id === id);
+  if (!n) return;
+  Object.assign(n, patch);
+  persistSoon();
+  viewer.setHighlights(highlights());
+  bump();
+}
+
+// Show icons and overlays on the PDF, or hide them to see the page as it is.
+export function setAnnotationsOn(on) {
+  localStorage.setItem("readcraft.annots", on ? "on" : "off");
+  app.set({ annotsOn: on, annot: null });
+  viewer?.setAnnotationsVisible(on);
+}
+
+// ---------- Rewrite ----------
+// Rewrites a selected passage and shows the result over it on the page.
+export async function runRewrite({ text, page, rects }, style, instruction = "") {
+  const pending = { id: `pending-${Date.now()}`, page, rects, kind: "rewrite", overlay: true, pending: true, quote: text };
+  if (!S().annotsOn) setAnnotationsOn(true);
+  app.set((s) => ({ pendingNotes: [...s.pendingNotes, pending] }));
+  viewer.setHighlights(highlights());
+  const done = () => {
+    app.set((s) => ({ pendingNotes: s.pendingNotes.filter((p) => p !== pending) }));
+    viewer.setHighlights(highlights());
+  };
+  try {
+    const context = await viewer.getPageText(page).catch(() => "");
+    const out = (await ai.chat(rewriteMessages({ text, style, instruction, context, bookTitle: title() }))).trim();
+    done();
+    const note = makeNote({ page, quote: text, note: out, kind: "rewrite", rects, overlay: true, style: instruction || style });
+    S().book.notes.push(note);
+    persistSoon();
+    viewer.setHighlights(highlights());
+    bump();
+    toast(t("rw.done"), "success");
+    return note;
+  } catch (e) {
+    done();
+    toast(e.message, "error");
+    throw e;
+  }
+}
+
 export function deleteNote(id) {
   const b = S().book;
   b.notes = b.notes.filter((n) => n.id !== id);
