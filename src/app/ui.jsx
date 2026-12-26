@@ -82,8 +82,14 @@ export function ErrorBox({ message, onFix }) {
   );
 }
 
-export function Cover({ title, small }) {
-  const initials = title.replace(/\.pdf$/i, "").split(/[\s_-]+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
+export function Cover({ title, small, thumb }) {
+  if (thumb)
+    return (
+      <div className={`cover page${small ? " small" : ""}`}>
+        <img src={thumb} alt="" decoding="async" draggable={false} />
+      </div>
+    );
+  const initials = title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "").split(/[\s_-]+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
   return (
     <div className={`cover${small ? " small" : ""}`} style={{ "--h": hue(title) }}>
       <span>{initials || "?"}</span>

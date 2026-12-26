@@ -4,12 +4,13 @@ import { langName } from "../config.js";
 
 // rects: where the quote is on the page (0..1), so it is marked on the PDF.
 // overlay: show the note's text over the passage (translations and rewrites).
-export function makeNote({ page, quote = "", note = "", kind = "note", lang, rects = [], overlay, style, job, overall }) {
+export function makeNote({ page, quote = "", note = "", kind = "note", lang, rects = [], overlay, style, job, overall, show }) {
   const n = { id: crypto.randomUUID(), page, quote, note, kind, lang, rects, createdAt: new Date().toISOString(), tags: [] };
   if (job) n.job = job; // made by a job over many pages
   if (overall) n.overall = true; // a job's summary of its whole range
   if (overlay) n.overlay = true;
   if (style) n.style = style;
+  if (show) n.show = show;
   return n;
 }
 
@@ -70,4 +71,4 @@ export function download(name, content, mime = "text/plain") {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-export const slugify = (s) => s.toLowerCase().replace(/\.pdf$/i, "").replace(/[^\w\u0900-\u0DFF]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "book";
+export const slugify = (s) => s.toLowerCase().replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "").replace(/[^\w\u0900-\u0DFF]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "book";

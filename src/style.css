@@ -1276,3 +1276,156 @@ dialog.modal.jobs-dialog[open] { display: flex; }
   .bd-dialog .modal-head { flex-wrap: wrap; }
 }
 .bd-dialog .modal-head > .seg { flex: none; flex-direction: row; gap: 2px; }
+
+/* ==========================================================================
+   Headers with a close button: the close button always has its own column
+   and never gets pushed out. Middle content shrinks (selects truncate) and
+   the title keeps its natural size.
+   ========================================================================== */
+.panel-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+.panel-head h2 { flex: none; white-space: nowrap; }
+.panel-prefs { min-width: 0; justify-content: flex-end; }
+.panel-prefs .chip-select { min-width: 0; flex: 0 1 auto; max-width: 100%; }
+.chip-select { min-width: 0; max-width: 100%; }
+.chip-select select { min-width: 0; max-width: 100%; width: auto; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.chip-select > svg { flex: none; }
+#panel-close, .modal-head > .icon-btn:last-child, .settings-head > .icon-btn:last-child, .talk-head > .icon-btn:last-child { flex: none; }
+.modal-head > div, .settings-head > div { min-width: 0; }
+.modal-head h2, .modal-head .field-hint, .talk-head small { overflow-wrap: anywhere; }
+.talk-head { min-width: 0; }
+.talk-head > div { min-width: 0; flex: 0 1 auto; }
+.talk-lang { min-width: 0; flex: 0 1 auto; text-overflow: ellipsis; }
+/* phones: the sheet header stays one row; chips share what's left */
+@media (max-width: 760px) and (min-height: 501px), (max-width: 1100px) and (orientation: portrait) {
+  .panel-head { flex-wrap: nowrap; padding-right: 8px; }
+  .panel-prefs { gap: 4px; }
+}
+
+/* Ask: the messages scroll on their own; the input box sits below them, never over them. */
+.panel-body:has(> .chat-tab) { overflow: hidden; display: flex; flex-direction: column; }
+.chat-tab { flex: 1; min-height: 0; height: auto; }
+.chat-tab > :not(.chat-log) { flex: none; }
+.chat-log { min-height: 120px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 2px 6px 6px; scrollbar-gutter: stable; }
+.chat-tab .composer { position: static; margin: 0; }
+
+/* ---------- drawings and text boxes on pages ---------- */
+.mark-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.mark-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.mark-layer .ink { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.mark-text { position: absolute; font: 500 calc(var(--size) * var(--scale-factor, 1) * 1px) / 1.3 var(--font-sans, system-ui, sans-serif); white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 0.15em; min-width: 1ch; border-radius: 3px; pointer-events: none; }
+.mark-text.editing { outline: 2px dashed var(--accent); outline-offset: 2px; background: rgb(255 255 255 / 0.7); min-width: 5ch; pointer-events: auto; cursor: text; }
+.viewer.drawing .mark-layer { pointer-events: auto; touch-action: none; cursor: crosshair; }
+.viewer.tool-text .mark-layer { touch-action: pan-x pan-y pinch-zoom; cursor: text; }
+.viewer.tool-text .mark-text { pointer-events: auto; cursor: text; }
+.viewer.tool-text .mark-text:hover { outline: 1px dashed var(--line-2); }
+.viewer.tool-eraser .mark-layer { cursor: cell; }
+.viewer.tool-eraser .mark-layer .ink { pointer-events: visibleStroke; }
+.viewer.tool-eraser .mark-text { pointer-events: auto; }
+.viewer.drawing .textLayer, .viewer.drawing .annot-layer, .viewer.drawing .annot-layer * { pointer-events: none !important; }
+.viewer.annots-off .mark-layer { display: none; }
+
+/* draw bar: floats above the dock while drawing */
+.draw-bar { position: absolute; left: 50%; bottom: 80px; translate: -50% 0; z-index: 6; display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 16px; max-width: calc(100% - 24px); overflow-x: auto; scrollbar-width: none; animation: msg-in var(--med) var(--spring) both; }
+.draw-bar .seg-sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--line-2); flex: none; }
+.draw-bar .icon-btn { flex: none; }
+.draw-bar .icon-btn.on { background: var(--ink); color: var(--bg); }
+.swatch { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-2); background: var(--c); cursor: pointer; padding: 0; }
+.swatch.on { box-shadow: 0 0 0 2px var(--ink); }
+.size-dot { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 0; background: none; cursor: pointer; color: var(--ink); }
+.size-dot i { display: block; border-radius: 50%; background: currentColor; }
+.size-dot.on { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.draw-bar .done { flex: none; }
+@media (max-width: 760px) and (min-height: 501px), (max-width: 1100px) and (orientation: portrait) {
+  .draw-bar { bottom: 68px; gap: 2px; padding: 4px; }
+  .swatch { width: 24px; height: 24px; }
+}
+@media (orientation: landscape) and (max-height: 500px) { .draw-bar { bottom: 58px; } }
+/* rewrites and translations on the page keep their lists and paragraphs */
+.annot-over-text { white-space: normal; line-height: 1.25; }
+.annot-over-text > * { margin: 0; }
+.annot-over-text > * + * { margin-top: 0.25em; }
+.annot-over-text ul, .annot-over-text ol { padding-inline-start: 1.15em; }
+.annot-over-text li + li { margin-top: 0.1em; }
+.annot-over-text h3, .annot-over-text h4, .annot-over-text h5, .annot-over-text h6 { font-size: 1.05em; font-weight: 700; }
+.annot-over.grow { box-shadow: 0 6px 16px rgb(0 0 0 / 0.12); }
+/* narrow phones: the dock keeps what has no other way in (pinch zooms; rotate is in the zoom menu) */
+@media (max-width: 430px) {
+  .dock #zoom-out, .dock #zoom-in, .dock #rotate { display: none; }
+}
+@media (max-width: 350px) {
+  .dock #prev, .dock #next { display: none; }
+}
+.dock { max-width: calc(100vw - 16px); }
+@media (max-width: 760px) and (min-height: 501px), (max-width: 1100px) and (orientation: portrait) {
+  .draw-bar { flex-wrap: wrap; justify-content: center; overflow: visible; width: max-content; row-gap: 4px; }
+  .draw-bar .seg-sep { display: none; }
+  .draw-bar .swatch { margin-inline: 2px; }
+}
+
+/* ---------- books that aren't PDFs: HTML pages, laid out at one width and scaled ---------- */
+.viewer.flow .pdf-page { overflow: hidden; }
+.flow-page { position: absolute; top: 0; left: 0; transform-origin: 0 0; box-sizing: border-box; padding: 34px 36px 40px; font: 17px/1.62 Georgia, "Noto Serif", "Noto Serif Devanagari", "Times New Roman", serif; color: #1c1c1c; text-align: start; overflow-wrap: break-word; -webkit-user-select: text; user-select: text; cursor: text; }
+.flow-page > :first-child { margin-top: 0; }
+.flow-page p { margin: 0 0 0.75em; }
+.flow-page h1, .flow-page h2, .flow-page h3, .flow-page h4, .flow-page h5, .flow-page h6 { font-family: inherit; line-height: 1.25; margin: 1.1em 0 0.5em; letter-spacing: 0; }
+.flow-page h1 { font-size: 1.6em; } .flow-page h2 { font-size: 1.35em; } .flow-page h3 { font-size: 1.15em; } .flow-page h4, .flow-page h5, .flow-page h6 { font-size: 1em; }
+.flow-page img { display: block; max-width: 100%; height: auto; margin: 0.6em auto; }
+.flow-page blockquote { margin: 0 0 0.75em; padding-inline-start: 1em; border-inline-start: 3px solid #ddd; color: #444; }
+.flow-page ul, .flow-page ol { margin: 0 0 0.75em; padding-inline-start: 1.4em; }
+.flow-page pre { white-space: pre-wrap; font-size: 0.85em; background: #f6f6f6; padding: 0.6em; border-radius: 4px; }
+.flow-page table { border-collapse: collapse; margin: 0 0 0.75em; font-size: 0.9em; }
+.flow-page td, .flow-page th { border: 1px solid #ddd; padding: 3px 6px; }
+.flow-page hr { border: 0; border-top: 1px solid #ddd; margin: 1.2em 0; }
+.viewer.comic .flow-page { padding: 0; }
+.viewer.comic .flow-page img.comic { width: 100%; margin: 0; }
+.viewer.drawing .flow-page { pointer-events: none; }
+.dropzone .formats-hint { font-size: 0.78rem; opacity: 0.8; max-width: 34ch; text-wrap: balance; margin-top: 4px; }
+
+/* ---------- passphrase protection ---------- */
+.vault-form { display: flex; flex-direction: column; gap: 12px; }
+.pass-row { display: flex; align-items: flex-end; gap: 6px; }
+.pass-row .field { flex: 1; min-width: 0; }
+.pass-row .icon-btn { margin-bottom: 2px; flex: none; }
+.vault-form .suggest { align-self: flex-start; }
+.pass-strength { display: flex; align-items: center; gap: 8px; margin: -4px 0 0; font-size: 0.78rem; color: var(--muted); }
+.pass-strength span { flex: 0 0 90px; height: 4px; border-radius: 2px; background: var(--line-2); position: relative; overflow: hidden; }
+.pass-strength span::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--w); background: currentColor; border-radius: inherit; }
+.pass-strength.weak { color: #dc2626; } .pass-strength.ok { color: #d97706; } .pass-strength.strong { color: #16a34a; }
+.vault-warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-m); background: color-mix(in srgb, #f59e0b 12%, var(--surface)); border: 1px solid color-mix(in srgb, #f59e0b 35%, var(--line)); font-size: 0.85rem; line-height: 1.45; }
+.vault-warn svg { flex: none; margin-top: 2px; color: #b45309; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 0.9rem; cursor: pointer; }
+.check input { margin-top: 3px; }
+.field-error { color: #dc2626; font-size: 0.84rem; margin: -4px 0 0; }
+.vault-dialog { width: min(460px, calc(100vw - 24px)); }
+.vault-dialog .modal-body { padding: 4px 24px 18px; display: flex; flex-direction: column; gap: 12px; }
+.vault-icon { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--line); }
+.vault-note { margin: 0; }
+.vault-done { display: flex; gap: 8px; align-items: center; color: #16a34a; font-weight: 600; }
+.lock-screen { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); }
+.lock-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 28px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); text-align: center; }
+.lock-card h1 { font-size: 1.35rem; margin: 0; }
+.lock-card p { margin: 0; color: var(--muted); }
+.lock-card .field { text-align: start; }
+.lock-logo { align-self: center; width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--ink); color: var(--bg); }
+.lock-card #unlock-forgot { align-self: center; }
+.privacy { display: flex; flex-direction: column; gap: 16px; }
+.privacy-status { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--surface-2); }
+.privacy-status div { display: flex; flex-direction: column; gap: 2px; }
+.privacy-status small { color: var(--muted); }
+.privacy-status.on svg { color: #16a34a; }
+.privacy .row.wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+.lock-erase { text-align: start; }
+.lock-erase p { margin: 4px 0 10px; color: inherit; }
+.lock-erase .row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Book card showing its first page: a sheet set on a soft background, its
+   bottom running off the card like a page peeking out. */
+.cover.page { background: linear-gradient(180deg, var(--surface-2), color-mix(in srgb, var(--surface-2) 70%, var(--line))); place-items: start center; padding-top: 16px; }
+.cover.page::before { display: none; }
+.cover.page img { width: min(66%, 220px); height: auto; border-radius: 3px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.12); transition: transform var(--slow) var(--spring); }
+.card:hover .cover.page img { transform: translateY(-4px); }
+:root[data-mode="dark"] .cover.page img { box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); }
+.desktop-tile .desktop-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.desktop-tile .desktop-files .btn { text-decoration: none; }
+.desktop-tile .desktop-files svg { color: inherit; }
+.desktop-tile:hover { transform: none; }

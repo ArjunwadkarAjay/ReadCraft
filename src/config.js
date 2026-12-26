@@ -2,6 +2,8 @@
 // (non-secret only). API keys are entered by the user and never leave the browser
 // except in requests to the provider they belong to.
 
+import { isProtected, isUnlocked, mergeSecrets, openSecrets, sealSecrets, splitSecrets, vaultHooks } from "./storage/vault.js";
+
 const env = import.meta.env;
 const STORAGE_KEY = "readcraft.settings.v1";
 
@@ -155,11 +157,41 @@ export function settingsWithoutSecrets(s = settings) {
   return c;
 }
 
+// Secrets that weren't there before: the app offers passphrase protection.
+const secretCount = (s) => {
+  const { secrets } = splitSecrets(s);
+  return Object.keys(secrets.conn).length + Object.keys(secrets.github).length;
+};
+let onNewSecret = null;
+export const whenSecretAdded = (fn) => (onNewSecret = fn);
+
 export function saveSettings(next) {
+  const added = secretCount(next) > secretCount(settings);
   settings = next;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  writeSettings(next);
   listeners.forEach((fn) => fn(next));
+  if (added && !isProtected()) onNewSecret?.();
 }
+// With a passphrase, the keys and tokens are stored encrypted apart from the rest.
+function writeSettings(next) {
+  if (isUnlocked()) {
+    const { clean, secrets } = splitSecrets(next);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+    sealSecrets(secrets).catch((e) => console.warn(e));
+  } else if (!isProtected()) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+}
+// After unlocking: bring the stored keys back into the settings in memory.
+export async function loadSecrets() {
+  const secrets = await openSecrets();
+  if (secrets) settings = mergeSecrets(structuredClone(settings), secrets);
+  listeners.forEach((fn) => fn(settings));
+}
+vaultHooks({
+  applySecrets: async (mode) => {
+    if (mode === "seal") writeSettings(settings);
+    else localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  },
+});
 export const onSettingsChange = (fn) => listeners.add(fn);
 export function resetSettings() {
   localStorage.removeItem(STORAGE_KEY);

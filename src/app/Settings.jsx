@@ -14,6 +14,7 @@ import { clearAll, exportBackup, importBackup, setPageText } from "./actions.js"
 import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Field, Icon, IconBtn, LangOptions, Switch } from "./ui.jsx";
+import { PrivacySection } from "./Vault.jsx";
 
 const MODEL_HINTS = {
   sarvam: { chat: SARVAM_CHAT_MODELS, translate: SARVAM_TRANSLATE_MODELS, tts: SARVAM_TTS_MODELS },
@@ -34,6 +35,7 @@ const SECTIONS = [
   ["reading", "book"],
   ["storage", "database"],
   ["desktop", "laptop"],
+  ["privacy", "lock"],
   ["about", "shield"],
 ];
 
@@ -431,10 +433,12 @@ function Storage() {
 }
 
 const RELEASES = "https://github.com/ArjunwadkarAjay/ReadCraft/releases";
+const DL = `${RELEASES}/latest/download/`;
+// [platform, name, [[label, file], …]]: files of the latest release (fixed names)
 const OS = [
-  ["win32", "Windows", ".exe"],
-  ["darwin", "macOS", ".dmg"],
-  ["linux", "Linux", ".AppImage · .deb"],
+  ["win32", "Windows", [[".exe", "ReadCraft-win-x64.exe"]]],
+  ["darwin", "macOS", [["Apple silicon", "ReadCraft-mac-arm64.dmg"], ["Intel", "ReadCraft-mac-x64.dmg"]]],
+  ["linux", "Linux", [["AppImage", "ReadCraft-linux-x86_64.AppImage"], [".deb", "ReadCraft-linux-amd64.deb"]]],
 ];
 
 function Desktop() {
@@ -469,13 +473,20 @@ function Desktop() {
     <>
       <p className="field-hint">{t("desktop.intro")}</p>
       <div className="desktop-grid">
-        {OS.map(([id, name, ext]) => (
-          <a key={id} className={`desktop-tile${mine === id ? " mine" : ""}`} href={`${RELEASES}/latest`} target="_blank" rel="noopener noreferrer">
+        {OS.map(([id, name, files]) => (
+          <div key={id} className={`desktop-tile${mine === id ? " mine" : ""}`} data-os={id}>
             <Icon name="laptop" size={22} />
             <strong>{name}</strong>
-            <small>{ext}</small>
+            <span className="desktop-files">
+              {files.map(([label, file]) => (
+                <a key={file} className="btn sm" href={DL + file} download>
+                  <Icon name="download" size={14} />
+                  {label}
+                </a>
+              ))}
+            </span>
             {mine === id && <span className="chip accent">{t("desktop.thisDevice")}</span>}
-          </a>
+          </div>
         ))}
       </div>
       <ul className="checklist">
@@ -530,7 +541,7 @@ function About() {
   );
 }
 
-const BODY = { appearance: Appearance, providers: Providers, features: Features, reading: Reading, storage: Storage, desktop: Desktop, about: About };
+const BODY = { appearance: Appearance, providers: Providers, features: Features, reading: Reading, storage: Storage, desktop: Desktop, privacy: PrivacySection, about: About };
 
 export function Settings() {
   const open = useStore((s) => s.settingsOpen);

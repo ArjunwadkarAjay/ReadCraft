@@ -24,7 +24,10 @@
   },
   "homepage": "https://github.com/ArjunwadkarAjay/ReadCraft#readme",
   "dependencies": {
+    "fflate": "^0.8.4",
+    "mammoth": "^1.13.1",
     "openai": "^7.82.1",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -51,10 +54,15 @@
       "!**/node_modules/**"
     ],
     "asar": true,
-    "artifactName": "ReadCraft-${version}-${os}-${arch}.${ext}",
+    "artifactName": "ReadCraft-${os}-${arch}.${ext}",
     "win": {
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
@@ -63,22 +71,38 @@
     },
     "mac": {
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ],
       "category": "public.app-category.education"
     },
     "linux": {
       "target": [
-        "AppImage",
-        "deb"
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "category": "Education",
       "maintainer": "ReadCraft",
-      "desktopName": "readcraft.desktop",
       "syncDesktopName": true
     },
     "npmRebuild": false
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "desktopName": "readcraft.desktop"
 }

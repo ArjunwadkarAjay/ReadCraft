@@ -16,6 +16,7 @@ import { Onboarding } from "./Onboarding.jsx";
 import { TalkDialog } from "./Talk.jsx";
 import { JobsButton, JobsDialog } from "./Jobs.jsx";
 import { BookDataDialog } from "./BookData.jsx";
+import { VaultDialog } from "./Vault.jsx";
 import { Icon, IconBtn } from "./ui.jsx";
 
 function ViewSwitch() {
@@ -44,7 +45,7 @@ function ViewSwitch() {
       </button>
       <button role="tab" aria-selected={view === "reader"} data-view="reader" className={view === "reader" ? "active" : ""} disabled={!book} onClick={() => showView("reader")}>
         <Icon name="book" size={18} />
-        <span id="nav-book">{book ? book.title.replace(/\.pdf$/i, "") : t("nav.reader")}</span>
+        <span id="nav-book">{book ? book.title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "") : t("nav.reader")}</span>
       </button>
     </nav>
   );
@@ -145,6 +146,7 @@ export function App() {
       <TalkDialog />
       <JobsDialog />
       <BookDataDialog />
+      <VaultDialog />
       <AskDialog />
       <Menu />
       <Toasts />

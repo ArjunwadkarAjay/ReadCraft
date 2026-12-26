@@ -3,7 +3,10 @@
 import { getSettings, saveSettings, settingsWithoutSecrets } from "../config.js";
 import { ai, isConfigured, playback } from "../providers/index.js";
 import { PdfViewer } from "../reader/pdfViewer.js";
+import { detectFormat, isBookFile, bookName, BOOK_RE } from "../formats/index.js";
 import { local, newBook, hashBytes } from "../storage/local.js";
+import { isProtected } from "../storage/vault.js";
+import { forgetThumb } from "../features/thumbs.js";
 import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
 import { askMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
@@ -66,6 +69,14 @@ export function setPageText(mode) {
 export function attachViewer(el) {
   viewer = new PdfViewer(el, {
     peekHint: () => t("annot.peekHint"),
+    // a drawing or text box was added, changed or removed (or undone)
+    onMarks: ({ all }) => {
+      const b = S().book;
+      if (!b) return;
+      b.marks = all.slice();
+      persistSoon();
+      bump();
+    },
     onAnnotation: (id, button) => app.set({ annot: { id, at: button.getBoundingClientRect() }, toolbar: null }),
     onScaleChange: (zoom, fit) => {
       app.set({ zoom, zoomFit: fit });
@@ -124,6 +135,8 @@ export async function addBook(bytes, { title: name, source, id, folder }) {
   let book = await local.getBook(id);
   const isNew = !book;
   book ??= newBook({ id, title: name, source });
+  const format = detectFormat(bytes, name);
+  if (format !== "pdf") book.format = format;
   await local.putFile(id, bytes);
   await local.putBook(book);
   if (isNew && folder && folder !== "library" && library.rootOf(folder) === "library") {
@@ -131,6 +144,7 @@ export async function addBook(bytes, { title: name, source, id, folder }) {
     await library.save();
   }
   await reloadLibrary();
+  if (isNew) setTimeout(() => offerProtect("book"), 900);
   return book;
 }
 
@@ -143,7 +157,14 @@ export async function openBook(book, bytes) {
   app.set({ book, chat: book.chat || [], talk: book.talk || [], talkOpen: false, annot: null, pendingNotes: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
   document.title = `${book.title} · ReadCraft`;
   showView("reader");
-  await viewer.open(bytes);
+  setDraw(null);
+  try {
+    await viewer.open(bytes, { rotation: book.rotation || 0, format: book.format || detectFormat(bytes, book.title) });
+  } catch (e) {
+    showView("library");
+    throw new Error(t(e.message === "drm" ? "add.drm" : e.message === "unsupported" ? "add.unsupported" : /^bad-/.test(e.message) ? "add.badFile" : "err.openFailed", { title: book.title }));
+  }
+  viewer.marks.set(book.marks || []);
   book.pages = viewer.numPages;
   app.set({ numPages: viewer.numPages });
   persistSoon();
@@ -160,25 +181,73 @@ export async function addAndOpen(bytes, meta) {
   return book;
 }
 
+// Books that aren't PDFs are read once before they're added: a copy-protected
+// or broken file is refused with a reason instead of becoming a card that
+// won't open. Gives the book's own title (EPUB, Kindle, FB2) when it has one.
+async function checkBook(bytes, name) {
+  const format = detectFormat(bytes, name);
+  if (format === "pdf") return { title: name };
+  const { openFlowBook, extOf } = await import("../formats/index.js");
+  try {
+    const book = await openFlowBook(bytes, format);
+    const own = book.title?.trim();
+    return { title: own && own.length < 140 ? `${own.replace(/[\\/:*?"<>|]+/g, " ")}.${BOOK_RE.exec(name)?.[1] || extOf(format)}` : name };
+  } catch (e) {
+    throw new Error(t(e.message === "drm" ? "add.drm" : "add.badFile", { title: name }));
+  }
+}
+
 export async function addFiles(files, folder) {
-  const pdfs = [...files].filter((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
-  if (!pdfs.length) return toast(t("add.onlyPdf"), "error");
+  const pdfs = [...files].filter((f) => isBookFile(f.name, f.type));
+  if (!pdfs.length) return toast(t("add.unsupported"), "error");
   if (pdfs.length === 1) {
     const bytes = new Uint8Array(await pdfs[0].arrayBuffer());
-    return addAndOpen(bytes, { title: pdfs[0].name, source: { type: "local", ref: pdfs[0].name }, folder });
+    const { title } = await checkBook(bytes, pdfs[0].name);
+    return addAndOpen(bytes, { title, source: { type: "local", ref: pdfs[0].name }, folder });
   }
-  for (const f of pdfs) await addBook(new Uint8Array(await f.arrayBuffer()), { title: f.name, source: { type: "local", ref: f.name }, folder });
+  let added = 0;
+  for (const f of pdfs) {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    try {
+      const { title } = await checkBook(bytes, f.name);
+      await addBook(bytes, { title, source: { type: "local", ref: f.name }, folder });
+      added++;
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
   app.set({ addOpen: false });
-  toast(t("add.added", { n: pdfs.length }), "success");
+  if (added) toast(t("add.added", { n: added }), "success");
   showView("library");
 }
 
+// A link to a book file (PDF, EPUB, ...) or to a web page. A web page is kept
+// as a clean copy of its article (see formats/webpage.js).
 export async function addFromUrl(url, folder) {
-  const res = await fetch(url);
+  const { directLink, fetchLink, snapshotPage } = await import("../formats/webpage.js");
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+  let res;
+  try {
+    res = await fetchLink(directLink(url));
+  } catch (e) {
+    throw new Error(e.blocked ? t("add.linkBlocked") : e.message);
+  }
   if (!res.ok) throw new Error(t("err.download", { status: res.status }));
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  const name = decodeURIComponent(url.split("/").pop() || "document.pdf").replace(/(\.pdf)?$/i, ".pdf");
-  return addAndOpen(bytes, { title: name, source: { type: "url", ref: url }, folder });
+  let { bytes } = res;
+  const type = res.type.split(";")[0].trim().toLowerCase();
+  let name = decodeURIComponent(new URL(res.url).pathname.split("/").pop() || "");
+  const format = detectFormat(bytes, isBookFile(name) ? name : "");
+  if (format === "html" && !/\.(md|markdown|txt)$/i.test(name)) {
+    const html = new TextDecoder().decode(bytes);
+    const snap = await snapshotPage(html, url);
+    bytes = snap.bytes;
+    name = `${snap.title.replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 120) || "Web page"}.html`;
+  } else if (!isBookFile(name)) {
+    if (format === "txt" && /^text\/markdown/.test(type)) name = `${name || "document"}.md`;
+    else name = `${name || "document"}.${format === "mobi" ? "mobi" : format}`;
+  }
+  const { title } = await checkBook(bytes, name);
+  return addAndOpen(bytes, { title, source: { type: "url", ref: url }, folder });
 }
 
 export function openAdd(folder = "library") {
@@ -220,6 +289,7 @@ export async function deleteItem(item) {
   const id = item.book.id;
   if (item.kind === "book") {
     await local.deleteBook(id);
+    forgetThumb(id);
     delete library.placements[`book:${id}`];
     await library.save();
     if (S().book?.id === id) closeBook();
@@ -492,6 +562,8 @@ export async function runRewrite({ text, page, rects }, style, instruction = "")
     const out = (await ai.chat(rewriteMessages({ text, style, instruction, context, bookTitle: title() }))).trim();
     done();
     const note = makeNote({ page, quote: text, note: out, kind: "rewrite", rects, overlay: true, style: instruction || style });
+    // The reader just asked for it: show it, even if pages are set to show the original.
+    if (prefs().pageText === "original") note.show = "changed";
     S().book.notes.push(note);
     persistSoon();
     viewer.setHighlights(highlights());
@@ -639,8 +711,74 @@ export function displayLang(code) {
   if (code === "auto") return t("lang.auto");
   try {
     const base = code.split("-")[0];
-    const name = new Intl.DisplayNames([currentLocale()], { type: "language" }).of(base);
+    // Chinese needs its script (Simplified / Traditional) to tell the two apart.
+    const tag = base === "zh" ? (code === "zh-TW" ? "zh-Hant" : "zh-Hans") : base;
+    const name = new Intl.DisplayNames([currentLocale()], { type: "language" }).of(tag);
     if (name && name !== base) return name;
   } catch {}
   return langName(code);
 }
+
+// ---------- rotate, draw and type on pages ----------
+export function rotateBook(dir = 1) {
+  const b = S().book;
+  if (!b || !viewer || viewer.flow) return;
+  b.rotation = (((b.rotation || 0) + dir * 90) % 360 + 360) % 360;
+  viewer.setRotation(b.rotation);
+  forgetThumb(b.id); // the card shows the page the way it's turned
+  persistSoon();
+  bump();
+}
+
+export const DRAW_COLORS = ["#111827", "#e11d48", "#2563eb", "#16a34a", "#f59e0b"];
+const DRAW_DEFAULT = { tool: "pen", color: DRAW_COLORS[1], width: 2, size: 14 };
+// d: null to stop, or { tool, color, width, size } (missing fields keep their value)
+export function setDraw(d) {
+  if (!viewer) return;
+  if (d) {
+    const prev = S().draw || JSON.parse(localStorage.getItem("readcraft.draw") || "null") || DRAW_DEFAULT;
+    d = { ...DRAW_DEFAULT, ...prev, ...d };
+    localStorage.setItem("readcraft.draw", JSON.stringify(d));
+    if (panelCovers()) setPanel(false);
+  }
+  viewer.marks.onHistory ||= (can) => app.set({ canUndo: can });
+  viewer.marks.setTool(d);
+  app.set({ draw: d || null, toolbar: null, selection: null });
+}
+export const undoMark = () => viewer?.marks.undo();
+export function clearMarksOnPage(page = viewer?.currentPage) {
+  for (const m of (S().book?.marks || []).filter((m) => m.page === page)) viewer.marks.remove(m.id);
+}
+
+// The PDF with drawings, text boxes, highlights and rotation written into it.
+export async function downloadEditedPdf(id = S().book?.id) {
+  if (S().book?.id === id) await persistNow();
+  const book = await local.getBook(id);
+  const bytes = book && (await local.getFile(id));
+  if (!bytes) return toast(t("err.missingFile"), "error");
+  if (book.format && book.format !== "pdf") return toast(t("draw.pdfOnly"), "error");
+  const tid = toast(t("draw.saving"), "info", { sticky: true });
+  try {
+    const { pdfWithEdits } = await import("../features/pdfEdits.js");
+    const out = await pdfWithEdits(bytes, book);
+    download(`${bookName(book.title)} (edited).pdf`, out, "application/pdf");
+  } catch (e) {
+    console.warn(e);
+    toast(t("draw.saveFailed"), "error");
+  } finally {
+    dismissToast(tid);
+  }
+}
+
+// ---------- passphrase protection (screens in Vault.jsx) ----------
+const OFFER = "readcraft.vault.offer"; // "never" once the reader says so
+let offeredThisVisit = false;
+// Offer protection after a key or a book is added: once a visit, and never
+// again after "Don't ask again". Setup has its own step, so not during it.
+export function offerProtect(reason) {
+  if (isProtected() || offeredThisVisit || S().onboarding || localStorage.getItem(OFFER) === "never") return;
+  offeredThisVisit = true;
+  app.set({ vault: { mode: "setup", reason } });
+}
+export const neverOfferProtect = () => localStorage.setItem(OFFER, "never");
+export const openVault = (mode) => app.set({ vault: { mode } });

@@ -148,7 +148,7 @@ export function TranslateTab() {
                       iconSize={15}
                       label={t("annot.showOnPage")}
                       onClick={() => {
-                        const n = A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang, rects: x.rects, overlay: true });
+                        const n = A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang, rects: x.rects, overlay: true, show: "changed" });
                         A.showOnPage(n.id, true); // shown even when the setting says "original": this was asked for
                         if (!app.get().annotsOn) A.setAnnotationsOn(true);
                         // Phones: the sheet covers the page, so close it to show the result.

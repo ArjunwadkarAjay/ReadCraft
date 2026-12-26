@@ -6,7 +6,8 @@
 import { ai, isConfigured } from "../providers/index.js";
 import { local } from "../storage/local.js";
 import { connected, fetchBookFile } from "../storage/sync.js";
-import { loadPdfText } from "../reader/pdfViewer.js";
+import { loadBookText } from "../reader/pdfViewer.js";
+import { detectFormat } from "../formats/index.js";
 import { explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
 import { makeNote } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
@@ -100,7 +101,8 @@ async function openPages(bookId) {
   let bytes = await local.getFile(bookId);
   if (!bytes && connected()) bytes = await fetchBookFile(await local.getBook(bookId));
   if (!bytes) throw new Error(t("err.missingFile"));
-  const doc = await loadPdfText(bytes);
+  const book = await local.getBook(bookId);
+  const doc = await loadBookText(bytes, book?.format || detectFormat(bytes, book?.title));
   return {
     ...doc,
     async range(a, b) {
@@ -240,6 +242,6 @@ export async function jobResults(job) {
 }
 
 export function resultsMarkdown(job, items) {
-  const head = `# ${job.bookTitle.replace(/\.pdf$/i, "")}\n\n_${label(job)}_\n\n`;
+  const head = `# ${job.bookTitle.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")}\n\n_${label(job)}_\n\n`;
   return head + items.map((r) => `## ${r.heading || (r.to && r.to !== r.page ? t("job.pages", { from: r.page, to: r.to }) : t("job.page", { n: r.page }))}\n\n${r.text}`).join("\n\n");
 }

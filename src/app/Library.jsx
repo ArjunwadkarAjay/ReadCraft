@@ -9,6 +9,7 @@ import { deleteItem, library, openAdd, openBookById, openItem, openSettings } fr
 import { openJobs } from "./Jobs.jsx";
 import { openBookData } from "./BookData.jsx";
 import { Btn, Cover, Empty, Icon, IconBtn } from "./ui.jsx";
+import { loadThumb, onThumb, thumbOf } from "../features/thumbs.js";
 
 const KIND_ICON = { book: "book", knowledge: "bookmark", translation: "languages", story: "film" };
 const rootMeta = (id) => ROOTS.find((r) => r.id === id);
@@ -125,12 +126,29 @@ function Crumb({ id, current }) {
   );
 }
 
+// A book's first page or cover, made in the background the first time.
+function useThumb(book) {
+  const [url, setUrl] = useState(() => (book ? thumbOf(book.id) : null));
+  useEffect(() => {
+    if (!book) return;
+    let live = true;
+    loadThumb(book).then((u) => live && setUrl(u));
+    const off = onThumb((id, u) => id === book.id && live && setUrl(u));
+    return () => {
+      live = false;
+      off();
+    };
+  }, [book?.id, book?.rotation]);
+  return url;
+}
+
 function ItemCard({ item, index }) {
   const b = item.book;
+  const thumb = useThumb(item.kind === "book" ? b : null);
   const [dragging, setDragging] = useState(false);
   const art =
     item.kind === "book" ? (
-      <Cover title={b.title} />
+      <Cover title={b.title} thumb={thumb} />
     ) : item.kind === "story" && item.data.panels?.[0]?.image ? (
       <div className="cover img">
         <img src={item.data.panels[0].image} alt="" loading="lazy" />
@@ -189,7 +207,7 @@ function ItemCard({ item, index }) {
     >
       {art}
       <div className="card-body">
-        <h4 title={item.title}>{item.title.replace(/\.pdf$/i, "")}</h4>
+        <h4 title={item.title}>{item.title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")}</h4>
         <p>{meta || ""}</p>
         {progress !== null && (
           <div className="bar">

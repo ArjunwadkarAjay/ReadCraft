@@ -38,6 +38,9 @@ export const app = createStore({
   annot: null, // { id, at: DOMRect } the note card opened from an icon on the page
   annotsOn: localStorage.getItem("readcraft.annots") !== "off", // icons and overlays on the PDF
   pendingNotes: [], // rewrites being written: shown on the page, not saved yet
+  draw: null, // { tool: "pen"|"marker"|"text"|"eraser", color, width, size } while drawing on pages
+  canUndo: false,
+  vault: null, // { mode: "setup"|"change"|"remove", reason? } the passphrase dialog
   explain: null, // { quote, loading, text, error, page, n }
   translation: null, // { quote, loading, text, error, page, lang, cached, n }
   chat: [], // [{ role, content, pending?, error? }]

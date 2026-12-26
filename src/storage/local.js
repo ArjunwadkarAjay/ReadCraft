@@ -3,8 +3,12 @@
 //   • desktop → the host's file system, via window.readcraftHost.storage (same contract)
 import { host } from "../platform.js";
 import { createIndexedDbBackend } from "./backends/indexeddb.js";
+import { protectBackend, vaultHooks } from "./vault.js";
 
-const backend = host?.storage ?? createIndexedDbBackend();
+// With a passphrase set (storage/vault.js), everything is encrypted on its way in.
+const rawBackend = host?.storage ?? createIndexedDbBackend();
+const backend = protectBackend(rawBackend);
+vaultHooks({ raw: rawBackend });
 export const storageKind = backend.kind || (host ? "desktop" : "indexeddb");
 
 // Change notifications for the sync engine: fn({ type: "book" | "library", id }).
@@ -14,7 +18,7 @@ const changed = (e) => changeListeners.forEach((fn) => fn(e));
 
 // What makes a book "changed" for syncing. The reading position is left out, so
 // turning pages never causes an upload.
-const contentOf = (b) => JSON.stringify([b.title, b.notes, b.translations, b.stories, b.chat, b.talk]);
+const contentOf = (b) => JSON.stringify([b.title, b.notes, b.translations, b.stories, b.chat, b.talk, b.marks, b.rotation]);
 const LIBRARY_META = new Set(["folders", "placements"]);
 
 export const local = {

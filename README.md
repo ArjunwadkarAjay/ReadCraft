@@ -2,9 +2,11 @@
 
 **Try it:** [arjunwadkarajay.github.io/ReadCraft](https://arjunwadkarajay.github.io/ReadCraft/) · open the app directly at [/ReadCraft/app/](https://arjunwadkarajay.github.io/ReadCraft/app/)
 
+**Desktop app (newest build):** [Windows](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-win-x64.exe) · [macOS Apple silicon](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-mac-arm64.dmg) · [macOS Intel](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-mac-x64.dmg) · [Linux AppImage](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-linux-x86_64.AppImage) · [Debian/Ubuntu .deb](https://github.com/ArjunwadkarAjay/ReadCraft/releases/latest/download/ReadCraft-linux-amd64.deb)
+
 An AI-first reader for books and papers, built for the Sarvam AI hackathon reading track.
 It's a static web app (no server), so you can host `dist/` on GitHub Pages or any static host.
-It works on desktop, tablets and phones, and is designed so a desktop (Electron) build can be added later.
+It works on desktop, tablets and phones, in the browser or as a desktop app.
 
 ## What it does
 
@@ -67,7 +69,11 @@ Non-secret defaults can be set at build time with `VITE_*` variables (see `.env.
 - **Rewrite** any passage: simpler, shorter, clearer, more formal, friendlier, as bullets, or your own instruction. The new text appears over the original. Hold it to peek at the original, switch per passage from its card, or choose for all in Settings → Reading.
 - **Zoom** to fit the width, fit the whole page on screen, or a fixed size, from the zoom menu or by pinching.
 - **Jobs** run Explain, Translate, Rewrite, Summarise or Stories over a range of pages or the whole book, in the background, with progress, pause and resume. Results are saved where the one-page feature saves them, and can be downloaded as Markdown.
-- **Export and import a book's data**: highlights and notes, explanations and summaries, rewrites, translations, stories and chats, all together or any of them. Use a ReadCraft file to bring it back on another device, or Markdown to read or give to any AI.
+- **Passphrase protection** (optional, offered during setup and when you first add a key or a book; Settings → Privacy): your keys, books, notes, chats and drawings on this device are encrypted with AES-GCM, using a key made from your passphrase with PBKDF2 (Web Crypto). It keeps casual eyes out, not someone who knows the passphrase, and it's asked each time the app opens. A forgotten passphrase can't be recovered: the only way back in is to erase the device's data. Copies synced to Google Drive or GitHub are protected by those accounts, not by the passphrase.
+- **Many book formats**: PDF, EPUB, Kindle (MOBI, AZW3, AZW, PRC), Word (.docx), HTML, plain text, Markdown, FictionBook (FB2) and comics (CBZ). Every feature works on all of them. Store-bought Kindle and other copy-protected (DRM) books can't be opened by any app but the store's own; DRM-free copies open fine.
+- **Add from a link**: a link to any of those files, or to a web page: the page's article is kept as a book with its pictures. In a browser, only sites that let other sites read them can be added (Wikipedia, arXiv and GitHub links work); the desktop app can add any page.
+- **Draw and write on pages**: pen, marker, text boxes (any language) and an eraser, with undo. **Rotate** pages a quarter turn at a time. Download the PDF with your drawings, text, highlights and rotation written into it.
+- **Export and import a book's data**: highlights and notes, explanations and summaries, rewrites, translations, stories, chats and drawings, all together or any of them. Use a ReadCraft file to bring it back on another device, or Markdown to read or give to any AI.
 - **Phones held sideways** get their own layout: the page keeps the full width and the tools slide in from the right.
 - **First-run setup** walks you through the app language, an AI provider (Sarvam, or any OpenAI-compatible service such as OpenRouter, plus optional Hugging Face for story pictures) and where to keep the library (this device, Google Drive or GitHub). Every step can be skipped, and you can run it again from Settings → About.
 - **One neutral look**, black on white or white on black, **light by default**, with dark or follow-the-system mode in Settings → Appearance or from the top bar. There are no colour themes to pick.
@@ -91,8 +97,10 @@ The site has two pages: `index.html` is the intro page and `app/index.html` is t
 ## Desktop app
 
 The same app runs as a desktop app for Windows, macOS and Linux, keeping the library as
-files in `Documents/ReadCraft/`. Download installers from Releases, or build them with
-the manual **Build desktop app** workflow. See [docs/desktop.md](docs/desktop.md).
+files in `Documents/ReadCraft/`. Download links are at the top of this page, on the
+site's Download section and in Settings → Desktop app. The **Build desktop app**
+workflow builds all three on every pull request into `main` and publishes a new
+release on every commit to `main`. See [docs/desktop.md](docs/desktop.md).
 
 ## Browser agents (WebMCP)
 
@@ -121,3 +129,8 @@ with "Not Found", Pages is still off: do the setup above and re-run.
 The site is then served at `https://<owner>.github.io/ReadCraft/`, with the app at `/ReadCraft/app/`. This repo's copy is live at <https://arjunwadkarajay.github.io/ReadCraft/>.
 
 Code map: `src/app/` (React UI, state, actions, WebMCP tools), `src/providers/` (AI), `src/storage/` (IndexedDB, sign-in, sync engine, `remote/` Drive and GitHub, backups), `workers/` (GitHub sign-in helper), `src/features/` (prompts, notes, library tree), `src/reader/` (pdf.js viewer), `src/ui/` (theme, icons, tooltips, DOM and markdown helpers), `src/i18n/` (UI strings), `src/landing/` (intro page), `electron/` (desktop shell).
+
+## Third-party code
+
+- `src/formats/vendor/mobi.js` is [foliate-js](https://github.com/johnfactotum/foliate-js)'s MOBI/KF8 parser, MIT licence (kept in the file).
+- Packages: pdf.js, pdf-lib, fflate, mammoth and the others in `package.json`, each under its own licence.

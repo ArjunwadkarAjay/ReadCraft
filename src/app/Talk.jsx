@@ -117,7 +117,7 @@ export function TalkDialog() {
   }, [talk.length, last?.text]);
   useEffect(() => () => (stopVoice(), stopMic(true)), []);
 
-  const name = (book?.title || "").replace(/\.pdf$/i, "");
+  const name = (book?.title || "").replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "");
   return (
     <Modal open={open} onClose={close} className="modal talk" id="talk-dialog" labelledBy="talk-title">
       <header className="talk-head">

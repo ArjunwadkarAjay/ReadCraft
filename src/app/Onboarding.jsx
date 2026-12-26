@@ -12,8 +12,10 @@ import { Modal } from "./Overlays.jsx";
 import { app, busy, useStore } from "./store.js";
 import { openAdd } from "./actions.js";
 import { Btn, Field, Icon } from "./ui.jsx";
+import { ProtectForm } from "./Vault.jsx";
+import { isProtected } from "../storage/vault.js";
 
-const STEPS = ["welcome", "ai", "storage", "done"];
+const STEPS = ["welcome", "ai", "storage", "protect", "done"];
 
 const AI = {
   sarvam: { type: "sarvam", keyUrl: "https://dashboard.sarvam.ai/", keyHost: "dashboard.sarvam.ai" },
@@ -266,6 +268,25 @@ function Done() {
   );
 }
 
+// Optional: a passphrase that encrypts the keys and books kept on this device.
+function ProtectStep({ next }) {
+  const on = isProtected();
+  return (
+    <div className="ob-pane">
+      <h2 id="ob-title">{t("ob.protect.title")}</h2>
+      <p className="ob-lead">{t("ob.protect.lead")}</p>
+      {on ? (
+        <p className="vault-done">
+          <Icon name="check" size={16} /> {t("vault.on")}
+        </p>
+      ) : (
+        <ProtectForm compact onDone={next} />
+      )}
+      <p className="field-hint">{t("ob.protect.later")}</p>
+    </div>
+  );
+}
+
 export function Onboarding() {
   const open = useStore((s) => s.onboarding);
   const [i, setI] = useState(0);
@@ -299,6 +320,7 @@ export function Onboarding() {
         {step === "welcome" && <Welcome />}
         {step === "ai" && <AiStep />}
         {step === "storage" && <StorageStep />}
+        {step === "protect" && <ProtectStep next={() => setI(i + 1)} />}
         {step === "done" && <Done />}
       </div>
       <footer className="modal-foot">
@@ -310,7 +332,7 @@ export function Onboarding() {
             <Btn className="primary" id="ob-add" icon="upload" iconSize={16} label={t("ob.done.add")} onClick={() => finish(true)} />
           </>
         ) : (
-          <Btn className="primary" id="ob-next" label={t(i === 0 ? "ob.start" : "ob.next")} onClick={() => setI(i + 1)} />
+          <Btn className={step === "protect" && !isProtected() ? "" : "primary"} id="ob-next" label={t(i === 0 ? "ob.start" : step === "protect" && !isProtected() ? "ob.protect.skip" : "ob.next")} onClick={() => setI(i + 1)} />
         )}
       </footer>
     </Modal>
