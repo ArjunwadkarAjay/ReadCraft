@@ -508,6 +508,13 @@ function About() {
         ))}
       </ul>
       <Btn
+        id="run-setup"
+        icon="sparkles"
+        iconSize={16}
+        label={t("ob.again")}
+        onClick={() => app.set({ settingsOpen: false, onboarding: true })}
+      />
+      <Btn
         className="ghost danger"
         icon="refresh"
         iconSize={16}

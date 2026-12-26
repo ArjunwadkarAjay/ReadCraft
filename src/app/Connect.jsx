@@ -188,7 +188,7 @@ const ErrorNote = ({ text }) => (
 );
 
 // Sign in to GitHub, then choose or create the repository.
-function GitHubDialog({ open, onClose }) {
+export function GitHubDialog({ open, onClose }) {
   const methods = C.setupState().github;
   const [step, setStep] = useState("signin"); // signin | token | device | repo
   const [account, setAccount] = useState(null);

@@ -12,6 +12,7 @@ import { AddDialog, AskDialog, Menu, Toasts } from "./Overlays.jsx";
 import { Settings } from "./Settings.jsx";
 import { syncLine, useSync } from "./Connect.jsx";
 import { AgentTools } from "./AgentTools.jsx";
+import { Onboarding } from "./Onboarding.jsx";
 import { Icon, IconBtn } from "./ui.jsx";
 
 function ViewSwitch() {
@@ -136,6 +137,7 @@ export function App() {
       </div>
       <AddDialog />
       <Settings />
+      <Onboarding />
       <AskDialog />
       <Menu />
       <Toasts />

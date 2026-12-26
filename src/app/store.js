@@ -1,6 +1,7 @@
 // Tiny external store for app state, read in components with useStore(selector).
 // Imperative services (pdf viewer, audio, AI) live in actions.js and write here.
 import { useSyncExternalStore } from "react";
+import { getSettings } from "../config.js";
 
 export function createStore(initial) {
   let state = initial;
@@ -50,6 +51,7 @@ export const app = createStore({
   addOpen: false,
   addFolder: "library",
   settingsOpen: false,
+  onboarding: !getSettings().onboarded,
   settingsSection: "appearance",
   libFolder: "library",
 });
