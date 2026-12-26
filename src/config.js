@@ -59,7 +59,7 @@ function defaults() {
     },
     fallbackChatModel: env.VITE_OPENAI_MODEL || "openai/gpt-4o-mini",
     reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true },
-    appearance: { mode: "system", uiLang: "en" },
+    appearance: { mode: "light", uiLang: "en" },
     storage: {
       // The library always lives on this device first (IndexedDB, or files on desktop).
       // `target` adds a connected home for it: everything is saved there automatically,
@@ -98,6 +98,11 @@ function load() {
 function migrate(s) {
   // Colour themes and corner styles were removed: one neutral look.
   for (const k of ["palette", "primary", "secondary", "corners", "themeV2"]) delete s.appearance[k];
+  // Light became the default (was "follow the system"); switch once, dark and system stay available.
+  if (!s.appearance.lightDefault) {
+    if (s.appearance.mode === "system") s.appearance.mode = "light";
+    s.appearance.lightDefault = true;
+  }
   const g = s.storage.github;
   if (g.repo && g.token && !g.method) Object.assign(g, { method: "token" });
   for (const k of ["apiKey", "clientId", "folderId"]) delete s.storage.gdrive[k];
