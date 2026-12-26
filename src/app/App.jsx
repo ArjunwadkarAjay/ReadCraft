@@ -16,6 +16,7 @@ import { Onboarding } from "./Onboarding.jsx";
 import { TalkDialog } from "./Talk.jsx";
 import { JobsButton, JobsDialog } from "./Jobs.jsx";
 import { BookDataDialog } from "./BookData.jsx";
+import { VaultDialog } from "./Vault.jsx";
 import { Icon, IconBtn } from "./ui.jsx";
 
 function ViewSwitch() {
@@ -145,6 +146,7 @@ export function App() {
       <TalkDialog />
       <JobsDialog />
       <BookDataDialog />
+      <VaultDialog />
       <AskDialog />
       <Menu />
       <Toasts />

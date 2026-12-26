@@ -14,6 +14,7 @@ import { clearAll, exportBackup, importBackup, setPageText } from "./actions.js"
 import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Field, Icon, IconBtn, LangOptions, Switch } from "./ui.jsx";
+import { PrivacySection } from "./Vault.jsx";
 
 const MODEL_HINTS = {
   sarvam: { chat: SARVAM_CHAT_MODELS, translate: SARVAM_TRANSLATE_MODELS, tts: SARVAM_TTS_MODELS },
@@ -34,6 +35,7 @@ const SECTIONS = [
   ["reading", "book"],
   ["storage", "database"],
   ["desktop", "laptop"],
+  ["privacy", "lock"],
   ["about", "shield"],
 ];
 
@@ -530,7 +532,7 @@ function About() {
   );
 }
 
-const BODY = { appearance: Appearance, providers: Providers, features: Features, reading: Reading, storage: Storage, desktop: Desktop, about: About };
+const BODY = { appearance: Appearance, providers: Providers, features: Features, reading: Reading, storage: Storage, desktop: Desktop, privacy: PrivacySection, about: About };
 
 export function Settings() {
   const open = useStore((s) => s.settingsOpen);

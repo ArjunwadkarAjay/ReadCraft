@@ -5,6 +5,7 @@ import { ai, isConfigured, playback } from "../providers/index.js";
 import { PdfViewer } from "../reader/pdfViewer.js";
 import { detectFormat, isBookFile, bookName, BOOK_RE } from "../formats/index.js";
 import { local, newBook, hashBytes } from "../storage/local.js";
+import { isProtected } from "../storage/vault.js";
 import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
 import { askMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
@@ -142,6 +143,7 @@ export async function addBook(bytes, { title: name, source, id, folder }) {
     await library.save();
   }
   await reloadLibrary();
+  if (isNew) setTimeout(() => offerProtect("book"), 900);
   return book;
 }
 
@@ -764,3 +766,16 @@ export async function downloadEditedPdf(id = S().book?.id) {
     dismissToast(tid);
   }
 }
+
+// ---------- passphrase protection (screens in Vault.jsx) ----------
+const OFFER = "readcraft.vault.offer"; // "never" once the reader says so
+let offeredThisVisit = false;
+// Offer protection after a key or a book is added: once a visit, and never
+// again after "Don't ask again". Setup has its own step, so not during it.
+export function offerProtect(reason) {
+  if (isProtected() || offeredThisVisit || S().onboarding || localStorage.getItem(OFFER) === "never") return;
+  offeredThisVisit = true;
+  app.set({ vault: { mode: "setup", reason } });
+}
+export const neverOfferProtect = () => localStorage.setItem(OFFER, "never");
+export const openVault = (mode) => app.set({ vault: { mode } });
