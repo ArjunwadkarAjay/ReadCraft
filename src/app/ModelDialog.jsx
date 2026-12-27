@@ -7,12 +7,14 @@ import { openSettings } from "./actions.js";
 import { useSettings } from "./hooks.js";
 import { Modal } from "./Overlays.jsx";
 import { FeatureRow, useFeatureRoute } from "./Settings.jsx";
+import { usePuter } from "./Puter.jsx";
 import { app, useStore } from "./store.js";
 import { Btn, Icon, IconBtn } from "./ui.jsx";
 
 export function ModelDialog() {
   const req = useStore((s) => s.pickModel);
   useSettings();
+  usePuter(); // signing in makes Try again available
   const [s, setR] = useFeatureRoute();
   const close = () => app.set({ pickModel: null });
   const cap = req?.capability || "chat";

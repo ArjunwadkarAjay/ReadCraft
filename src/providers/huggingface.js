@@ -15,7 +15,12 @@ export function createHuggingFaceProvider(conn) {
     limits: {},
     async image({ prompt, model = DEFAULT_MODEL }) {
       const chosen = model || DEFAULT_MODEL;
-      const blob = await client.textToImage({ model: chosen, inputs: prompt, provider: PROVIDER_FOR[chosen] || "auto" });
+      const blob = await client.textToImage({ model: chosen, inputs: prompt, provider: PROVIDER_FOR[chosen] || "auto" }).catch((e) => {
+        // The status tells the app whether another model could help.
+        const status = e.httpResponse?.status;
+        if (status === 402) throw Object.assign(new Error("Your free Hugging Face credits are used up."), { status });
+        throw status ? Object.assign(e, { status }) : e;
+      });
       return blobToDataUrl(blob);
     },
 

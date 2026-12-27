@@ -24,6 +24,7 @@
   },
   "homepage": "https://github.com/ArjunwadkarAjay/ReadCraft#readme",
   "dependencies": {
+    "@heyputer/puter.js": "^2.6.5",
     "@huggingface/inference": "^4.14.3",
     "@paddleocr/paddleocr-js": "0.4.2",
     "fflate": "^0.8.4",

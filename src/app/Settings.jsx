@@ -19,6 +19,8 @@ import { Btn, Field, Icon, IconBtn, LangOptions, Switch } from "./ui.jsx";
 import { PrivacySection } from "./Vault.jsx";
 import { INSTALL_CMDS, INSTALL_STEPS } from "../installSteps.js";
 import { ai } from "../providers/index.js";
+import { PUTER_IMAGE_MODELS, puterSignOut } from "../providers/puter.js";
+import { PuterSignIn, usePuter } from "./Puter.jsx";
 import { checkConnection, hasKey, usable } from "../providers/models.js";
 
 const MODEL_HINTS = {
@@ -31,6 +33,7 @@ const MODEL_HINTS = {
     ocr: ["openai/gpt-4o-mini", "gpt-4o-mini", "llama3.2-vision"],
   },
   huggingface: { image: ["black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"] },
+  puter: { image: PUTER_IMAGE_MODELS },
   browser: {},
 };
 const VOICE_HINTS = { sarvam: SARVAM_VOICES, "openai-compatible": ["alloy", "nova", "shimmer", "echo", "onyx", "fable"] };
@@ -109,10 +112,11 @@ function Providers() {
       for (const r of Object.values(n.routing)) if (r.connection === c.id) r.connection = null;
     });
   };
+  const puterIn = usePuter();
   const add = (e) =>
     openMenu(
       e.currentTarget,
-      Object.entries(CONNECTION_TYPES).map(([type, d]) => ({
+      Object.entries(CONNECTION_TYPES).filter(([, d]) => !(d.webOnly && isDesktop)).map(([type, d]) => ({
         label: d.label,
         hint: d.sdk,
         action: () => {
@@ -127,7 +131,7 @@ function Providers() {
       <div className="provider-list">
         {s.connections.map((c, i) => {
           const type = CONNECTION_TYPES[c.type];
-          const status = !type.needsKey ? ["ok", t("prov.noKey")] : hasKey(c) ? ["ok", t("prov.ready")] : ["warn", t("prov.needsKey")];
+          const status = type.signIn ? (puterIn ? ["ok", t("prov.ready")] : ["warn", t("puter.needsSignIn")]) : !type.needsKey ? ["ok", t("prov.noKey")] : hasKey(c) ? ["ok", t("prov.ready")] : ["warn", t("prov.needsKey")];
           return (
             <details
               key={c.id}
@@ -174,7 +178,7 @@ function Providers() {
                   </Field>
                   <Field label={t("prov.type")}>
                     <select value={c.type} onChange={(e) => setConn(i, { type: e.target.value })}>
-                      {Object.entries(CONNECTION_TYPES).map(([k, d]) => (
+                      {Object.entries(CONNECTION_TYPES).filter(([k, d]) => k === c.type || !(d.webOnly && isDesktop)).map(([k, d]) => (
                         <option key={k} value={k}>
                           {d.label}
                         </option>
@@ -192,6 +196,7 @@ function Providers() {
                     </Field>
                   )}
                 </div>
+                {type.signIn && !isDesktop && <PuterSignIn />}
                 <div className="row end">
                   <Btn className="ghost danger" icon="trash" iconSize={16} label={t("common.remove")} onClick={() => remove(i)} />
                 </div>
@@ -238,7 +243,9 @@ export function FeatureRow({ cap, meta, s, setR, onProviders = () => app.set({ s
   const conn = s.connections.find((c) => c.id === r.connection);
   const onDevice = meta.device && !conn; // nothing to connect: runs in the app
   const type = conn?.type;
-  const able = s.connections.filter((c) => CONNECTION_TYPES[c.type].capabilities.includes(cap));
+  const able = s.connections.filter((c) => CONNECTION_TYPES[c.type].capabilities.includes(cap) && !(CONNECTION_TYPES[c.type].webOnly && isDesktop));
+  const signedIn = usePuter();
+  const free = type !== "puter" && able.find((c) => c.type === "puter");
   const ready = able.filter(usable);
   const [check, setCheck] = useState(null); // null | "busy" | result
   useEffect(() => {
@@ -257,6 +264,8 @@ export function FeatureRow({ cap, meta, s, setR, onProviders = () => app.set({ s
   const inList = models.some((m) => m.id === r.model);
   const status = !conn
     ? null
+    : type === "puter" && !signedIn
+      ? ["warn", t("puter.needsSignIn")]
     : !usable(conn)
       ? ["warn", t("feat.needsKey", { name: conn.name })]
       : check === "busy" || !check
@@ -341,7 +350,7 @@ export function FeatureRow({ cap, meta, s, setR, onProviders = () => app.set({ s
         <p className={`feat-status ${status?.[0] || "warn"}`} role="status">
           {status?.[0] === "ok" && <Icon name="check" size={14} />}
           <span>{status ? status[1] : t("feat.noneReady")}</span>
-          {(status?.[0] === "warn" || !ready.length) && (
+          {(status?.[0] === "warn" || !ready.length) && type !== "puter" && (
             <button type="button" className="btn ghost sm" onClick={onProviders}>
               {t("feat.openProviders")}
             </button>
@@ -352,6 +361,13 @@ export function FeatureRow({ cap, meta, s, setR, onProviders = () => app.set({ s
             </button>
           )}
         </p>
+      )}
+      {type === "puter" && !isDesktop && <PuterSignIn />}
+      {free && (
+        <div className="puter-box">
+          <p>{t("puter.offer")}</p>
+          <Btn className="sm" id="puter-use" icon="image" iconSize={15} label={t("puter.use")} onClick={() => setR({ connection: free.id, model: PUTER_IMAGE_MODELS[0] })} />
+        </div>
       )}
     </div>
   );
@@ -679,7 +695,7 @@ function About() {
         iconSize={16}
         label={t("about.reset")}
         onClick={async () => {
-          if (await confirmAsk({ title: t("about.reset"), message: t("about.resetMsg"), ok: t("about.reset"), danger: true })) resetSettings();
+          if (await confirmAsk({ title: t("about.reset"), message: t("about.resetMsg"), ok: t("about.reset"), danger: true })) puterSignOut().then(resetSettings);
         }}
       />
     </section>

@@ -13,6 +13,8 @@ import { app, busy, useStore } from "./store.js";
 import { openAdd } from "./actions.js";
 import { Btn, Field, Icon } from "./ui.jsx";
 import { ProtectForm } from "./Vault.jsx";
+import { PuterSignIn } from "./Puter.jsx";
+import { PUTER_IMAGE_MODELS } from "../providers/puter.js";
 import { LanguagePicker } from "./LanguagePicker.jsx";
 import { isProtected } from "../storage/vault.js";
 
@@ -165,6 +167,15 @@ export function AiStep({ connect = false }) {
             <Icon name="image" size={16} /> {t("ob.ai.pictures")}
           </summary>
           <p className="field-hint">{t("ob.ai.picturesHint")}</p>
+          {!isDesktop && (
+            <PuterSignIn
+              onDone={() =>
+                update((n) => {
+                  n.routing.image = { ...n.routing.image, connection: conn(n, "puter", { name: "Puter" }).id, model: PUTER_IMAGE_MODELS[0] };
+                })
+              }
+            />
+          )}
           <KeyField
             label={t("ob.ai.hfKey")}
             value={hf?.apiKey || ""}
@@ -174,7 +185,8 @@ export function AiStep({ connect = false }) {
               update((n) => {
                 const c = conn(n, "huggingface", { name: "Hugging Face", baseUrl: "https://router.huggingface.co/hf-inference/models" });
                 c.apiKey = v.trim();
-                n.routing.image.connection = c.apiKey ? c.id : null;
+                if (c.apiKey) n.routing.image = { ...n.routing.image, connection: c.id, model: "" };
+                else if (n.routing.image.connection === c.id) n.routing.image.connection = null;
               })
             }
           />
