@@ -2,15 +2,16 @@
 // One request per connection (and key) a session: listing models also tells
 // whether the key works. Never sent without a key the person entered.
 import { CONNECTION_TYPES } from "../config.js";
-import { SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS } from "./sarvam.js";
+import { SARVAM_OCR_MODELS, SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS, listSarvamChatModels } from "./sarvam.js";
+import { isLocalUrl } from "./util.js";
+
+// Has its key, or needs none (browser voices, a model server on this computer).
+export const hasKey = (conn) => Boolean(conn) && (!CONNECTION_TYPES[conn.type]?.needsKey || Boolean(conn.apiKey?.trim()) || (conn.type === "openai-compatible" && isLocalUrl(conn.baseUrl)));
 
 // A connection can be used once it has what it needs: a key, and an address
 // for OpenAI-compatible services.
 export function usable(conn) {
-  if (!conn) return false;
-  const type = CONNECTION_TYPES[conn.type];
-  if (!type?.needsKey) return true;
-  if (!conn.apiKey?.trim()) return false;
+  if (!hasKey(conn)) return false;
   return conn.type !== "openai-compatible" || Boolean(conn.baseUrl?.trim());
 }
 
@@ -45,17 +46,18 @@ const one = (ids) => ids.map((id) => ({ id, label: id }));
 async function probe(conn) {
   switch (conn.type) {
     case "sarvam": {
-      const base = (conn.baseUrl || "https://api.sarvam.ai").replace(/\/$/, "");
-      const body = await getJson(`${base}/v2/models`, { "api-subscription-key": conn.apiKey });
-      const chat = (body.data || []).map((m) => ({ id: m.id, label: m.display_name && m.display_name !== m.id ? `${m.display_name} · ${m.id}` : m.id }));
-      // Translation and voice models have no list to ask for: these are Sarvam's published ones.
-      return { ok: true, models: { chat, translate: one(SARVAM_TRANSLATE_MODELS), tts: one(SARVAM_TTS_MODELS) } };
+      const chat = await listSarvamChatModels(conn).catch((e) => {
+        const status = e.statusCode;
+        throw Object.assign(e, { status, reason: !status ? "network" : status === 401 || status === 403 ? "key" : "http" });
+      });
+      // The other models have no list to ask for: these are Sarvam's published ones.
+      return { ok: true, models: { chat, translate: one(SARVAM_TRANSLATE_MODELS), tts: one(SARVAM_TTS_MODELS), ocr: one(SARVAM_OCR_MODELS) } };
     }
     case "openai-compatible": {
       const base = conn.baseUrl.trim().replace(/\/$/, "");
-      const body = await getJson(`${base}/models`, { Authorization: `Bearer ${conn.apiKey}` });
+      const body = await getJson(`${base}/models`, conn.apiKey ? { Authorization: `Bearer ${conn.apiKey}` } : {});
       const list = body.data || body.models || [];
-      const out = { chat: [], translate: [], tts: [], image: [] };
+      const out = { chat: [], translate: [], tts: [], image: [], ocr: [] };
       for (const m of list) {
         const id = m.id || m.name;
         if (!id) continue;
@@ -64,8 +66,13 @@ async function probe(conn) {
         const kind = outMods
           ? outMods.includes("image") ? "image" : outMods.includes("audio") ? "tts" : outMods.includes("text") ? "text" : null
           : /tts|speech/i.test(id) ? "tts" : /dall-e|image|flux|diffusion/i.test(id) ? "image" : /embed|whisper|moderation|rerank|transcribe/i.test(id) ? null : "text";
-        if (kind === "text") out.chat.push(item), out.translate.push(item);
-        else if (kind) out[kind].push(item);
+        // Reading pages needs a model that sees pictures; most lists don't say, then all are offered.
+        const inMods = m.architecture?.input_modalities;
+        if (kind === "text") {
+          out.chat.push(item), out.translate.push(item);
+          if (!inMods || inMods.includes("image")) out.ocr.push(item);
+        }
+        if (kind && kind !== "text") out[kind].push(item);
       }
       for (const k of Object.keys(out)) out[k].sort((a, b) => a.id.localeCompare(b.id));
       return { ok: true, models: out };

@@ -1,6 +1,7 @@
 // Reading pages on this device with Tesseract (tesseract.js), free and open
 // source. Used for pages whose text can't be read (scans, old non-Unicode
-// fonts); the other option is Sarvam Document AI (docai.js).
+// fonts); the other options, Sarvam Document AI and
+// models that see, are in docai.js.
 //
 // The engine (about 4 MB) and each language's model (1 to 10 MB) download from
 // jsDelivr the first time and are kept by the browser (IndexedDB), so later
@@ -8,6 +9,7 @@
 //
 // Results have the same shape as docai.js: { text, blocks: [{ tag, box, text, words }] },
 // one block per line, each word with its own box so the text layer matches the page.
+import { pageImage } from "./pageImage.js";
 
 // Every language Tesseract reads (its "best" models, all served by jsDelivr):
 // Tesseract code → language tag, for names and for matching the book's language.
@@ -87,7 +89,7 @@ async function detectLang(pdf, pageNums, hint) {
   const votes = {};
   try {
     for (const n of pageNums.slice(0, 3)) {
-      const { blob } = await renderPage(pdf, n, 1600);
+      const { blob } = await pageImage(pdf, n, { longSide: 1600 });
       const { data } = await w.detect(blob).catch(() => ({ data: {} }));
       if (data.script) votes[data.script] = (votes[data.script] || 0) + (data.script_confidence || 1);
     }
@@ -100,21 +102,6 @@ async function detectLang(pdf, pageNums, hint) {
   const langs = SCRIPTS[script];
   if (!langs) return hint || "eng";
   return langs.includes(hint) ? hint : langs[0];
-}
-
-async function renderPage(pdf, n, longSide) {
-  const page = await pdf.getPage(n);
-  const vp1 = page.getViewport({ scale: 1 });
-  const viewport = page.getViewport({ scale: Math.min(4, longSide / Math.max(vp1.width, vp1.height)) });
-  const canvas = new OffscreenCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvas, viewport }).promise;
-  const blob = await canvas.convertToBlob({ type: "image/png" });
-  const { width, height } = canvas;
-  canvas.width = canvas.height = 0;
-  return { blob, width, height };
 }
 
 // A page read this badly (or with nothing found on it) keeps its own text and
@@ -138,7 +125,7 @@ export async function ocrPages(pdf, pageNums, { lang = "eng", hint, signal, onPr
     for (const n of pageNums) {
       if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
       // About 300 dpi for an A4 page: what Tesseract reads best.
-      const { blob, width, height } = await renderPage(pdf, n, 2480);
+      const { blob, width, height } = await pageImage(pdf, n, { longSide: 2480 });
       const { data } = await worker.recognize(blob, {}, { blocks: true, text: false });
       out[n] = linesResult(data, width, height);
       out[n].lang = lang;

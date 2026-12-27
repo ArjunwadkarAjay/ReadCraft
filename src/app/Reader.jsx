@@ -1,13 +1,13 @@
 // Reader: pdf.js stage, page dock, selection toolbar, tool panel (side panel on
 // desktop, draggable bottom sheet on phones) and the tab rail / tab bar.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { LEVELS } from "../features/prompts.js";
 import { t } from "../i18n/index.js";
 import { app, ask, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { PHONE, useMedia, useSettings } from "./hooks.js";
-import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf, readWithDocAi, readUnclearWithSarvam, dismissScan } from "./actions.js";
+import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf, readWithDocAi, readUnclear, betterReader, readWithLabel, openSettings, dismissScan } from "./actions.js";
 import { candidates } from "../reader/docai.js";
-import { pauseJob, resumeJob } from "./jobs.js";
+import { hideJob, pauseJob, resumeJob } from "./jobs.js";
 import { openJobs } from "./Jobs.jsx";
 import { addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, stepPage, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
 import { REWRITE_STYLES } from "../features/prompts.js";
@@ -533,43 +533,35 @@ function ScanNotice() {
   const bookId = useStore((s) => s.book?.id);
   const rd = useStore((s) => s.reading[bookId]);
   const job = useStore((s) => s.jobs.find((j) => j.kind === "read" && j.bookId === bookId && LIVE.includes(j.status)));
-  // Moved to the background: the work carries on, and only a small chip stays on the page.
-  const [minimized, setMinimized] = useState(false);
   // Each page says whether it has been read: the reader stays usable meanwhile.
   useEffect(() => {
     if (!viewer) return;
     if (!scan?.check || scan.bookId !== bookId) return viewer.setReadStates({});
     const read = new Set(scan.read);
-    const wanted = job?.opts.pages || [...scan.check.scan, ...scan.check.garbled, ...(job?.opts.engine === "sarvam" ? scan.check.figure : [])];
+    const wanted = job?.opts.pages || [...scan.check.scan, ...scan.check.garbled, ...(job && job.opts.engine !== "device" ? scan.check.figure : [])];
     const states = {};
     for (const n of [...scan.check.scan, ...scan.check.garbled]) states[n] = "todo";
     for (const n of scan.unclear || []) states[n] = "unclear";
     for (const n of read) states[n] = "done";
-    if (job) for (const n of wanted) if (!read.has(n)) states[n] = "wait";
+    if (job && job.status !== "error") for (const n of wanted) if (!read.has(n)) states[n] = "wait";
     if (rd?.phase === "read" && rd.page) states[rd.page] = "busy";
     viewer.setReadStates(states, { done: t("read.pageDone"), busy: t("read.pageBusy"), wait: t("read.pageWait"), todo: t("read.pageTodo"), unclear: t("read.pageUnclear"), "view.select": t("read.chipSelect"), "view.text": t("read.chipText") });
   }, [scan, bookId, rd?.page, rd?.phase, job?.status, job?.id]);
   if (rd || job) {
+    // Closed by the reader: the work carries on, and the Jobs button shows how it's going.
+    if (!job || job.hidden) return null;
     const msg =
       rd?.phase === "check"
         ? t("read.checking", { done: rd.done, total: rd.total || "…" })
         : rd?.phase === "read"
           ? rd.dl != null && rd.done === 0
             ? t("read.downloading", { pct: rd.dl })
-            : t(rd.engine === "device" ? "read.readingDevice" : "docai.reading", { done: rd.done, total: rd.total })
+            : t({ device: "read.readingDevice", sarvam: "docai.reading" }[rd.engine] || "read.readingWith", { done: rd.done, total: rd.total, name: rd.name })
           : job.status === "paused"
             ? t("read.paused", { done: job.next || 0, total: job.total })
             : job.status === "error"
               ? `${t("job.status.error")}: ${job.error}`
               : t("read.waiting");
-    if (minimized)
-      return (
-        <button type="button" className="scan-chip glass" id="scan-chip" onClick={() => setMinimized(false)} aria-label={t("read.expand")} title={t("read.expand")}>
-          <Icon name="scan" size={14} />
-          <span>{rd && rd.total > 0 ? `${rd.done}/${rd.total}` : job?.status === "paused" ? t("job.status.paused") : t("read.waiting")}</span>
-          <Icon name="chevronDown" size={14} />
-        </button>
-      );
     return (
       <div className="scan-notice glass" id="scan-notice" role="status">
         <Icon name="scan" size={16} />
@@ -577,33 +569,40 @@ function ScanNotice() {
           <strong>{msg}</strong>
           {rd && rd.total > 0 && <progress max={rd.total} value={rd.done} />}
           {rd?.phase === "read" && <small className="field-hint">{t("read.keepReading")}</small>}
+          {job.status === "error" && (
+            <button type="button" className="link" id="scan-features" onClick={() => openSettings("features")}>
+              {t("read.change")}
+            </button>
+          )}
         </div>
         <div className="scan-actions">
-          {job && (job.status === "paused" || job.status === "error") ? (
+          {(job.status === "paused" || job.status === "error") ? (
             <IconBtn className="xs" id="scan-resume" icon="play" size={15} tip={t("job.resume")} onClick={() => resumeJob(job.id)} />
           ) : (
-            job && <IconBtn className="xs" id="scan-pause" icon="pause" size={15} tip={t("job.pause")} onClick={() => pauseJob(job.id)} />
+            <IconBtn className="xs" id="scan-pause" icon="pause" size={15} tip={t("job.pause")} onClick={() => pauseJob(job.id)} />
           )}
-          <IconBtn className="xs" id="scan-minimize" icon="chevronUp" size={15} tip={t("read.minimize")} onClick={() => setMinimized(true)} />
           <IconBtn className="xs" id="scan-jobs" icon="layers" size={15} tip={t("read.inJobs")} onClick={() => openJobs()} />
+          <IconBtn className="xs" id="scan-hide" icon="x" size={15} tip={t(job.status === "error" ? "common.close" : "read.minimize")} onClick={() => hideJob(job.id)} />
         </div>
       </div>
     );
   }
   if (!scan || scan.bookId !== bookId || !scan.check) return null;
   const unclear = (scan.unclear || []).filter((n) => !scan.read.includes(n));
-  // Pages read too unclearly on this device: shown as they are; offer Document AI.
-  if (unclear.length && !scan.dismissed)
+  // Pages read too unclearly on this device: shown as they are; offer a better reader.
+  if (unclear.length && !scan.dismissed) {
+    const better = betterReader();
     return (
       <div className="scan-notice glass" id="scan-notice" data-kind="unclear" role="status">
         <Icon name="scan" size={16} />
-        <p className="grow">{t("read.unclearNotice", { n: unclear.length })}</p>
-        <button type="button" className="btn primary sm" id="scan-sarvam" onClick={readUnclearWithSarvam}>
-          {t("read.useSarvam", { cost: (unclear.length * 0.5).toFixed(2) })}
+        <p className="grow">{t(better.engine === "sarvam" ? "read.unclearNotice" : "read.unclearOther", { n: unclear.length, name: better.name })}</p>
+        <button type="button" className="btn primary sm" id="scan-sarvam" onClick={readUnclear}>
+          {readWithLabel(better, unclear.length)}
         </button>
         <IconBtn className="xs" id="scan-dismiss" icon="x" size={15} tip={t("docai.notNow")} onClick={dismissScan} />
       </div>
     );
+  }
   const left = candidates(scan.check, Object.fromEntries([...scan.read, ...unclear].map((n) => [n, 1])));
   if (!left.length || scan.dismissed) return null;
   const figures = left.filter((n) => scan.check.figure.includes(n)).length;

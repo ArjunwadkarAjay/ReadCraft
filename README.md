@@ -49,15 +49,16 @@ Setting up the sign-in credentials (Google Cloud project and clients, GitHub App
 
 ## Providers are swappable
 
-Features only call `ai.chat / ai.translate / ai.speak / ai.image` (`src/providers/index.js`).
+Features only call `ai.chat / ai.translate / ai.speak / ai.image / ai.transcribe / ai.pageReader` (`src/providers/index.js`).
 **Settings → AI providers** holds the connections; **Settings → Features** picks which provider and model serves each feature.
 
 | Connection type | SDK | Capabilities |
 |---|---|---|
-| Sarvam AI (default) | `sarvamai` | chat (`sarvam-105b` and open-weight models), translate, text-to-speech |
-| OpenAI-compatible | `openai` (open source) | chat, translate (via LLM), text-to-speech, images: OpenAI, OpenRouter, Groq, Ollama, HF router… |
-| Hugging Face | fetch | images |
+| Sarvam AI (default) | `sarvamai` | chat (`sarvam-105b` and open-weight models), translate, text-to-speech, speech-to-text, reading scanned pages (Document AI), embeddings. All in `src/providers/sarvam.js` |
+| OpenAI-compatible | `openai` (open source) | chat, translate (via LLM), text-to-speech, images, reading scanned pages (any model that sees images), embeddings: OpenAI, OpenRouter, Groq, Ollama, HF router… |
+| Hugging Face | `@huggingface/inference` | images, embeddings |
 | Browser | Web Speech API | text-to-speech (free) |
+| On this device | `tesseract.js` | reading scanned pages (free, the default; not a connection) |
 
 To add a provider, create a file in `src/providers/` and register it in `FACTORIES`.
 Non-secret defaults can be set at build time with `VITE_*` variables (see `.env.example`).

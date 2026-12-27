@@ -13,7 +13,7 @@ import { explainMessages, parseJson, rewriteMessages, storyMessages, summaryMess
 import { makeNote } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
 import { app, toast } from "./store.js";
-import { STORY_STYLES, bookChanged, readJob, reloadLibrary } from "./actions.js";
+import { STORY_STYLES, bookChanged, currentReader, readJob, reloadLibrary } from "./actions.js";
 
 export const JOB_KINDS = [
   ["explain", "sparkles"],
@@ -74,8 +74,14 @@ const halt = (how) => {
 };
 export const pauseJob = (id) => (current?.id === id ? halt("pause") : patch(id, { status: "paused" }));
 export const cancelJob = (id) => (current?.id === id ? halt("cancel") : patch(id, { status: "cancelled" }));
+// Take a job's notice off the page. The job carries on and stays in Jobs.
+export const hideJob = (id) => patch(id, { hidden: true });
 export function resumeJob(id) {
-  patch(id, { status: "queued", error: null, interrupted: false });
+  const job = getJob(id);
+  // Reading pages with whoever is chosen in Settings → Features: after an error
+  // that may have been changed, so try again with the current choice.
+  const opts = job?.kind === "read" && job.status === "error" && job.opts.byDefault ? { ...job.opts, ...currentReader() } : job?.opts;
+  patch(id, { status: "queued", error: null, interrupted: false, opts });
   pump();
 }
 export function removeJob(id) {
@@ -242,7 +248,7 @@ async function doUnit(job, u, text, bookTitle, ctl) {
 }
 
 export function label(job) {
-  if (job.kind === "read") return `${t("job.kind.read")} · ${t(job.opts.engine === "sarvam" ? "read.sarvam" : "read.device")}`;
+  if (job.kind === "read") return `${t("job.kind.read")} · ${job.opts.engine === "vision" ? job.opts.name : t(job.opts.engine === "sarvam" ? "read.sarvam" : "read.device")}`;
   return `${t(`job.kind.${job.kind}`)} · ${job.from === job.to ? t("job.page", { n: job.from }) : t("job.pages", { from: job.from, to: job.to })}`;
 }
 

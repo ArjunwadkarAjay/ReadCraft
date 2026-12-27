@@ -2,11 +2,10 @@
 // OpenAI, OpenRouter, Groq, Together, Ollama (http://localhost:11434/v1), HF router, etc.
 import OpenAI from "openai";
 import { langName } from "../config.js";
-import { blobToDataUrl, clipFromBlob, stripThinking, translationPrompt } from "./util.js";
+import { blobToDataUrl, clipFromBlob, isLocalUrl, ocrPrompt, stripThinking, translationPrompt } from "./util.js";
 
 export function createOpenAICompatibleProvider(conn) {
-  const local = /localhost|127\.0\.0\.1/.test(conn.baseUrl || "");
-  if (!conn.apiKey && !local) throw new Error(`Add an API key for “${conn.name}” in Settings → Connections.`);
+  if (!conn.apiKey && !isLocalUrl(conn.baseUrl)) throw new Error(`Add an API key for “${conn.name}” in Settings → AI providers.`);
   const client = new OpenAI({
     apiKey: conn.apiKey || "ollama",
     baseURL: conn.baseUrl || undefined,
@@ -31,6 +30,19 @@ export function createOpenAICompatibleProvider(conn) {
     async tts({ text, voice = "alloy", model = "gpt-4o-mini-tts" }) {
       const res = await client.audio.speech.create({ model, voice, input: text });
       return clipFromBlob(await res.blob());
+    },
+
+    // Read a picture of a page with a model that can see. Returns its text.
+    async readImage({ image, language, model, signal }) {
+      const messages = [{ role: "user", content: [{ type: "text", text: ocrPrompt(language && language !== "en-IN" ? langName(language) : "") }, { type: "image_url", image_url: { url: image } }] }];
+      const res = await client.chat.completions.create({ model, messages, max_tokens: 8000, temperature: 0 }, { signal });
+      const text = stripThinking(res.choices?.[0]?.message?.content ?? "").replace(/^```\w*\n([\s\S]*?)\n?```$/, "$1").trim();
+      return text === "[EMPTY]" ? "" : text;
+    },
+
+    async embed({ texts, model }) {
+      const res = await client.embeddings.create({ model, input: texts });
+      return res.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
     },
 
     async image({ prompt, model = "gpt-image-1" }) {

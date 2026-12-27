@@ -1,6 +1,6 @@
 // App logic. Components call these; WebMCP tools call the same functions, so an
 // agent drives exactly what a person can do in the UI.
-import { getSettings, saveSettings, settingsWithoutSecrets } from "../config.js";
+import { DEVICE, getSettings, saveSettings, settingsWithoutSecrets } from "../config.js";
 import { ai, isConfigured, isReady, playback } from "../providers/index.js";
 import { PdfViewer } from "../reader/pdfViewer.js";
 import { detectFormat, isBookFile, bookName, BOOK_RE } from "../formats/index.js";
@@ -12,6 +12,7 @@ import { Library } from "../features/library.js";
 import { REWRITE_STYLES, askMessages, libraryMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
 import { makeNote, download } from "../features/knowledge.js";
 import * as search from "../search/index.js";
+import { DOC_PRICE_PER_PAGE } from "../providers/sarvam.js";
 import * as docai from "../reader/docai.js";
 import { ocrLanguages, ocrLangFor } from "../reader/ocr.js";
 import { embedder } from "../search/embed.js";
@@ -609,7 +610,7 @@ export async function indexForMeaning(ids) {
   try {
     for (const [i, b] of books.entries()) {
       if (ctl.signal.aborted || ests[i].missingFile) continue;
-      app.set({ indexing: { title: b.title, i: i + 1, n: books.length, done: 0, total: ests[i].passages, stop: () => ctl.abort() } });
+      app.set((s) => ({ indexing: { title: b.title, i: i + 1, n: books.length, done: 0, total: ests[i].passages, stop: () => ctl.abort(), hidden: s.indexing?.hidden } }));
       await search.indexMeaning(b, { signal: ctl.signal, onProgress: (d, total) => app.set((s) => ({ indexing: s.indexing && { ...s.indexing, done: d, total } })) });
       done++;
     }
@@ -625,11 +626,10 @@ export async function stopMeaning(id) {
   app.set({ searchRev: S().searchRev + 1 });
 }
 
-// ---------- Pages without text: Sarvam Document AI ----------
+// ---------- Pages without text ----------
 // Scanned pages, pages whose text is unreadable, and pages whose pictures or
 // tables have no text are found when a PDF is opened (once per book, in the
 // background). Nothing is sent until the reader agrees; see reader/docai.js.
-const sarvamConn = () => getSettings().connections.find((c) => c.type === "sarvam" && c.apiKey);
 const readMap = (sc) => Object.fromEntries((sc?.read || []).map((n) => [n, 1]));
 const setScan = (bookId, patch) => app.set((s) => ({ scan: s.scan?.bookId === bookId ? { ...s.scan, ...patch } : s.scan }));
 let checking = null;
@@ -662,9 +662,28 @@ export async function dismissScan() {
 }
 
 // ---------- reading pages that have no usable text ----------
-// Settings → Reading → "Pages without text": read them when a PDF is added
-// (default, on this device with Tesseract), or only when asked.
-const readOpts = () => ({ auto: true, engine: "device", lang: "auto", ...(prefs().pageRead || {}) });
+// Settings → Features chooses who reads them (this device with Tesseract by
+// default, Sarvam Document AI, or a model that sees); Settings → Reading, whether
+// that happens when a PDF is added or only when asked.
+const readOpts = () => ({ auto: true, lang: "auto", ...(prefs().pageRead || {}) });
+// For pages this device can't read well: the provider chosen, or else Sarvam.
+export function betterReader() {
+  const chosen = ai.pageReader();
+  return chosen.engine === "device" ? ai.pageReader({ engine: "sarvam" }) : chosen;
+}
+const jobReader = ({ engine, connection, model }) => ({ engine, connection, model });
+export const currentReader = () => {
+  const r = ai.pageReader();
+  return { ...jobReader(r), name: r.name };
+};
+// Can this reader run? If not, say what's missing and open the settings for it.
+function readerReady(reader) {
+  if (reader.ready) return true;
+  toast(readerMissing(reader), "info");
+  openSettings(reader.engine === "vision" && reader.connection ? "features" : "providers");
+  return false;
+}
+const readerMissing = (reader) => (reader.engine === "sarvam" ? t("read.jobNeedsKey") : t("read.jobNeedsSetup", { name: reader.name || "AI" }));
 const setReading = (id, v) =>
   app.set((s) => {
     const r = { ...s.reading };
@@ -678,9 +697,10 @@ const setReading = (id, v) =>
 const readLang = (check, list, chosen = readOpts().lang) => chosen || "auto";
 
 // Read `list` of a book with an engine; each page is kept as soon as it's back.
-async function runReading(book, list, { engine, lang, check, pdf, ctl, onBusy }) {
+async function runReading(book, list, { reader, lang, check, pdf, ctl, onBusy }) {
+  const { engine } = reader;
   const busy = (done, dl) => {
-    setReading(book.id, { phase: "read", done, total: list.length, dl, engine, page: list[done] });
+    setReading(book.id, { phase: "read", done, total: list.length, dl, engine, name: reader.name, page: list[done] });
     onBusy?.(done);
   };
   const kind = (n) => (check.figure.includes(n) ? "figure" : check.scan.includes(n) || check.garbled.includes(n) ? "scan" : "page");
@@ -694,7 +714,7 @@ async function runReading(book, list, { engine, lang, check, pdf, ctl, onBusy })
     for (const [n, p] of Object.entries(all)) {
       if (p.unclear) unclear[n] = p.conf || 0;
       else {
-        part[n] = Object.assign(p, { kind: kind(Number(n)), engine });
+        part[n] = Object.assign(p, { kind: kind(Number(n)), engine, ...(engine === "vision" ? { model: reader.model } : {}) });
         delete unclear[n];
       }
     }
@@ -712,13 +732,13 @@ async function runReading(book, list, { engine, lang, check, pdf, ctl, onBusy })
   };
   let failed = [];
   try {
-    if (engine === "sarvam") {
-      const bytes = await local.getFile(book.id);
-      if (!bytes) throw new Error(t("err.missingFile"));
-      ({ failed } = await docai.readPages(bytes, list, { conn: sarvamConn(), language: docai.parseLanguage(prefs().sourceLang), signal: ctl.signal, onProgress: busy, onPages }));
-    } else {
+    if (engine === "device") {
       const { ocrPages } = await import("../reader/ocr.js");
       await ocrPages(pdf, list, { lang, hint: ocrLangFor(prefs().sourceLang), signal: ctl.signal, onProgress: busy, onPages });
+    } else {
+      const bytes = await local.getFile(book.id);
+      if (!bytes) throw new Error(t("err.missingFile"));
+      ({ failed } = await docai.readPages(reader, { bytes, pdf, pages: list, language: prefs().sourceLang, signal: ctl.signal, onProgress: (done) => busy(done), onPages }));
     }
   } catch (e) {
     if (!(e.name === "AbortError" || ctl.signal.aborted)) throw e;
@@ -729,14 +749,14 @@ async function runReading(book, list, { engine, lang, check, pdf, ctl, onBusy })
 // When a PDF is added: a "Read pages" job checks its pages and reads the ones
 // without usable text in the background (Jobs panel). The book opens meanwhile.
 const openReadJob = (bookId) => S().jobs.find((j) => j.kind === "read" && j.bookId === bookId && ["queued", "running", "paused"].includes(j.status));
-export async function readInBackground(book, { pages, engine, lang, again } = {}) {
+export async function readInBackground(book, { pages, reader = ai.pageReader(), lang, again } = {}) {
   if ((book.format || "pdf") !== "pdf") return;
   const o = readOpts();
   if (!pages && !o.auto) return;
   const { createJob, resumeJob } = await import("./jobs.js");
   const old = openReadJob(book.id);
   if (old) return old.status === "paused" ? resumeJob(old.id) : old;
-  return createJob({ bookId: book.id, bookTitle: book.title, kind: "read", from: 1, to: book.pages || 1, opts: { engine: engine || o.engine, lang: lang || o.lang, pages, ...(again ? { again: true } : {}) } });
+  return createJob({ bookId: book.id, bookTitle: book.title, kind: "read", from: 1, to: book.pages || 1, opts: { ...jobReader(reader), name: reader.name, byDefault: JSON.stringify(jobReader(reader)) === JSON.stringify(jobReader(ai.pageReader())), lang: lang || o.lang, pages, ...(again ? { again: true } : {}) } });
 }
 
 // Run a "Read pages" job (called by jobs.js). Pages already read are skipped,
@@ -762,19 +782,23 @@ export async function readJob(job, ctl, patch) {
       await docai.save(book.id, { check });
       setScan(book.id, { check });
     }
-    const engine = job.opts.engine === "sarvam" ? "sarvam" : "device";
-    if (engine === "sarvam" && !sarvamConn()) throw new Error(t("read.jobNeedsKey"));
-    // Pages with real text and a picture keep their own text on the device; Document AI also describes the picture.
-    const wanted = job.opts.pages || [...check.scan, ...check.garbled, ...(engine === "sarvam" ? check.figure : [])].sort((x, y) => x - y);
+    const reader = ai.pageReader(jobReader(job.opts));
+    const { engine } = reader;
+    if (!reader.ready) throw new Error(readerMissing(reader));
+    // Pages with real text and a picture keep their own text on the device; the others also describe the picture.
+    const wanted = job.opts.pages || [...check.scan, ...check.garbled, ...(engine === "device" ? [] : check.figure)].sort((x, y) => x - y);
     // Asked to read pages again with another engine: a page counts as read once that engine has read it.
-    const isRead = (n) => Boolean(saved.pages[n]) && (!job.opts.again || saved.pages[n].engine === engine);
+    const isRead = (n) => {
+      const p = saved.pages[n];
+      return Boolean(p) && (!job.opts.again || (p.engine === engine && (engine !== "vision" || p.model === reader.model)));
+    };
     // Pages this device couldn't read clearly aren't tried again on it.
     const list = wanted.filter((n) => !isRead(n) && !(engine === "device" && !job.opts.pages && saved.unclear?.[n] != null));
     const before = wanted.length - list.length;
     patch(job.id, { from: 1, to: pdf.numPages, total: Math.max(1, wanted.length), next: before, done: before });
     if (!list.length) return patch(job.id, { status: "done", finishedAt: Date.now(), next: wanted.length });
     const { got, failed } = await runReading(book, list, {
-      engine,
+      reader,
       lang: readLang(check, list, job.opts.lang),
       check,
       pdf,
@@ -803,54 +827,63 @@ export async function readWithDocAi(pages) {
   if (!list.length) return toast(t("docai.nothing"), "info");
   const check = sc.check || { scan: [], garbled: [], figure: [] };
   const count = (k) => list.filter((n) => check[k].includes(n)).length;
-  const conn = sarvamConn();
   const o = readOpts();
   const lang = readLang(check, list, o.lang);
-  const parts = [count("scan") && t("read.partScan", { n: count("scan") }), count("garbled") && t("read.partGarbled", { n: count("garbled") }), count("figure") && t("read.partFigure", { n: count("figure") })].filter(Boolean);
-  // Once the way to read has been chosen (here or in Settings), it isn't asked again.
-  if (o.chosen) {
-    if (o.engine === "sarvam" && !conn) {
-      toast(t("read.jobNeedsKey"), "info");
-      return openSettings("providers");
-    }
+  const start = async (reader, language) => {
+    if (!readerReady(reader)) return;
     if (pages) await forgetRead(book.id, pages);
-    await readInBackground(book, { pages: list, engine: o.engine, lang: o.engine === "device" ? lang : null });
-    return toast(t("read.started"), "info");
-  }
+    await readInBackground(book, { pages: list, reader, lang: reader.engine === "device" ? language : null });
+    toast(t("read.started"), "info");
+  };
+  // Once the way to read has been chosen (here or in Settings), it isn't asked again.
+  const current = ai.pageReader();
+  if (o.chosen || current.engine === "vision") return start(current, lang);
+  const sarvam = ai.pageReader({ engine: "sarvam" });
+  const parts = [count("scan") && t("read.partScan", { n: count("scan") }), count("garbled") && t("read.partGarbled", { n: count("garbled") }), count("figure") && t("read.partFigure", { n: count("figure") })].filter(Boolean);
   const answer = await ask({
     title: t("docai.title"),
     message: `${pages ? t("read.onePage", { page: pages.join(", ") }) : t("read.summary", { n: list.length, parts: parts.join(", ") })}\n\n${t("read.remember")}`,
-    choices: engineChoices(conn, list.length),
-    choice: o.engine === "sarvam" || (conn && count("figure") > list.length / 2) ? "sarvam" : "device",
+    choices: [
+      { value: "device", label: t("read.device"), hint: t("read.deviceHint") },
+      { value: "sarvam", label: t("read.sarvam"), hint: sarvam.ready ? t("read.sarvamHint", { cost: readCost(list.length) }) : t("read.sarvamNoKey") },
+    ],
+    choice: current.engine === "sarvam" || (sarvam.ready && count("figure") > list.length / 2) ? "sarvam" : "device",
     select: { for: "device", label: t("read.lang"), options: [["auto", t("read.langAuto")], ...ocrLanguages(currentLocale())], value: lang },
     ok: t("docai.go", { n: list.length }),
   });
   if (!answer) return;
-  const engine = answer.choice;
+  const onDevice = answer.choice === "device";
+  // Without a key nothing is remembered: the reader is sent to add one, and asked again.
+  if (!onDevice && !readerReady(sarvam)) return;
   // Remember the choice (and a language picked by hand) for next time.
-  setPref("pageRead", { ...o, engine, chosen: true, ...(engine === "device" && answer.select ? { lang: answer.select } : {}) });
-  if (engine === "sarvam" && !conn) return openSettings("providers");
-  if (pages) await forgetRead(book.id, pages);
-  await readInBackground(book, { pages: list, engine, lang: engine === "device" ? answer.select || lang : null });
-  toast(t("read.started"), "info");
+  const s = getSettings();
+  saveSettings({
+    ...s,
+    routing: { ...s.routing, ocr: { connection: onDevice ? DEVICE : sarvam.connection, model: "" } },
+    reading: { ...s.reading, pageRead: { ...o, chosen: true, ...(onDevice && answer.select ? { lang: answer.select } : {}) } },
+  });
+  await start(ai.pageReader(), answer.select || lang);
 }
+// What Sarvam charges for n pages, in rupees.
+export const readCost = (n) => (n * DOC_PRICE_PER_PAGE).toFixed(2);
+// "Read with Sarvam · ₹0.50", or "Read with <provider>".
+export const readWithLabel = (reader, n, again) =>
+  reader.engine === "sarvam" ? t(again ? "read.pageAgainSarvam" : "read.useSarvam", { cost: readCost(n) }) : t(again ? "read.againWith" : "read.with", { name: reader.name });
 
-// Pages the device couldn't read clearly: read them with Sarvam Document AI
+// Pages the device couldn't read clearly: read them with the better reader
 // (asked for from the reader bar, so no dialog; the cost is on the button).
-export async function readUnclearWithSarvam() {
+export async function readUnclear() {
   const book = S().book;
   const sc = S().scan;
   if (!book || !sc?.unclear?.length) return;
   if (S().reading[book.id] || openReadJob(book.id)) return toast(t("docai.busy"), "info");
-  if (!sarvamConn()) {
-    toast(t("read.jobNeedsKey"), "info");
-    return openSettings("providers");
-  }
-  await readInBackground(book, { pages: [...sc.unclear].sort((a, b) => a - b), engine: "sarvam" });
+  const reader = betterReader();
+  if (!readerReady(reader)) return;
+  await readInBackground(book, { pages: [...sc.unclear].sort((a, b) => a - b), reader });
   toast(t("read.started"), "info");
 }
 
-// The badge on a read page: how to show it, and reading it again with Sarvam.
+// The badge on a read page: how to show it, and reading it again with a better reader.
 function readPageMenu(n, anchor) {
   const book = S().book;
   if (!book || !viewer) return;
@@ -866,31 +899,23 @@ function readPageMenu(n, anchor) {
         { icon: view === "text" ? "check" : "eye", active: view === "text", label: t("read.viewText"), action: pick("text") },
         { sep: true },
       ];
-  items.push({ icon: "scan", label: t(unclear ? "read.pageSarvam" : "read.pageAgainSarvam", { cost: docai.PRICE_PER_PAGE.toFixed(2) }), action: () => readPageWithSarvam(n) });
+  items.push({ icon: "scan", label: readWithLabel(betterReader(), 1, !unclear), action: () => readPageAgain(n) });
   openMenu(anchor, items);
 }
 
-async function readPageWithSarvam(n) {
+async function readPageAgain(n) {
   const book = S().book;
   if (!book) return;
   if (S().reading[book.id] || openReadJob(book.id)) return toast(t("docai.busy"), "info");
-  if (!sarvamConn()) {
-    toast(t("read.jobNeedsKey"), "info");
-    return openSettings("providers");
-  }
+  const reader = betterReader();
+  if (!readerReady(reader)) return;
   viewer?.setPageView(n, "");
-  await readInBackground(book, { pages: [n], engine: "sarvam", again: true });
+  await readInBackground(book, { pages: [n], reader, again: true });
   toast(t("read.started"), "info");
 }
 
 // Pages asked for by number are read even if they were read before.
 const forgetRead = async (bookId, pages) => docai.save(bookId, { pages: Object.fromEntries(Object.entries((await docai.saved(bookId)).pages).filter(([n]) => !pages.includes(Number(n)))) });
-
-// The two ways to read, as the dialog and Settings show them.
-export const engineChoices = (conn, n) => [
-  { value: "device", label: t("read.device"), hint: t("read.deviceHint") },
-  { value: "sarvam", label: t("read.sarvam"), hint: conn ? t(n ? "read.sarvamHint" : "read.sarvamHintAny", { cost: (n * docai.PRICE_PER_PAGE).toFixed(2) }) : t("read.sarvamNoKey") },
-];
 
 // Highlights made on a page before it was read hold the old font's nonsense:
 // take their words again from the text that was read under the same spot.

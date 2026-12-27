@@ -23,6 +23,9 @@ export function Toasts() {
         <div key={x.id} className={`toast ${x.kind}${x.leaving ? " leaving" : ""}`} role={x.kind === "error" ? "alert" : "status"} onClick={() => dismissToast(x.id)}>
           <Icon name={TOAST_ICON[x.kind] || "info"} size={18} />
           <span>{x.message}</span>
+          <button type="button" className="toast-x" aria-label={t("common.close")}>
+            <Icon name="x" size={15} />
+          </button>
         </div>
       ))}
     </div>

@@ -20,6 +20,15 @@ export function explainMessages({ text, context, level, lang, bookTitle }) {
   ];
 }
 
+// Text too long for one request: passages taken evenly from start to end, so a
+// story or summary of a whole book isn't only about its first pages.
+function spread(text, max, parts = 12) {
+  if (text.length <= max) return text;
+  const size = Math.floor(max / parts);
+  const gap = (text.length - size) / (parts - 1);
+  return Array.from({ length: parts }, (_, i) => text.slice(Math.round(i * gap), Math.round(i * gap) + size)).join("\n[…]\n");
+}
+
 // Rewrite a passage in place. Keeps the passage's language unless told otherwise.
 export const REWRITE_STYLES = {
   simpler: "in simpler words that a 12-year-old can follow, keeping every fact",
@@ -99,7 +108,7 @@ export function summaryMessages({ text, lang, bookTitle, from, to }) {
       role: "system",
       content: `Summarise pages ${from}-${to} of "${bookTitle}" for a reader's knowledge base, in ${langName(lang)}. Markdown: a title line, 5-8 bullets of key ideas, then "Questions to think about" with 2 questions.`,
     },
-    { role: "user", content: text.slice(0, 12000) },
+    { role: "user", content: spread(text, 12000) },
   ];
 }
 
@@ -113,7 +122,7 @@ export function storyMessages({ text, lang, style, panels, bookTitle }) {
         `Write captions and narration in ${langName(lang)}, but write image_prompt in English. ` +
         `Reply with JSON only: {"title": string, "panels": [{"caption": string, "narration": string, "image_prompt": string, "emoji": string}]}`,
     },
-    { role: "user", content: text.slice(0, 9000) },
+    { role: "user", content: spread(text, 9000) },
   ];
 }
 

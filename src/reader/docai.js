@@ -1,5 +1,7 @@
-import { SarvamAIClient } from "sarvamai";
-// Pages without usable text, read with Sarvam Document AI (Parse, on Sarvam Vision).
+// Pages without usable text: which ones need reading, reading them with the
+// provider chosen in Settings → Features (Sarvam Document AI, or any model that
+// sees), and keeping what was read. The calls themselves are in src/providers;
+// reading on this device is in ocr.js.
 //
 // Only pages that need it are sent. A page qualifies when:
 //   scan     it has a picture but (almost) no text: a scanned page
@@ -10,21 +12,18 @@ import { SarvamAIClient } from "sarvamai";
 //
 // What comes back per page is kept on this device (meta "docai-<id>"):
 //   { text, blocks: [{ tag, box: [x1, y1, x2, y2] (0-1), text }] }
+// (a model that sees gives no boxes: its page is one block)
 // Tables become rows of "a | b | c", pictures a "[Picture: description]" line.
 // The page text is used everywhere the book's text is used (Ask, Talk, Explain,
 // Translate, search, jobs), and scanned pages get a selectable text layer.
 import { local } from "../storage/local.js";
+import { DOC_PAGES_PER_JOB } from "../providers/sarvam.js";
+import { blobToDataUrl } from "../providers/util.js";
+import { pageImage } from "./pageImage.js";
 import { pdfOptions } from "./pdfjsAssets.js";
 
 // Bumped when the page check changes, so books checked before are checked again.
 export const CHECK_VERSION = 2;
-export const PRICE_PER_PAGE = 0.5; // rupees, pay as you go (docs.sarvam.ai/doc-ai/resources/pricing)
-const PAGES_PER_JOB = 20; // Parse's limit per request
-const POLL_MS = 3000;
-const DONE = new Set(["completed", "partially_completed", "failed", "rejected"]);
-// Languages Parse reads (BCP-47).
-const LANGS = new Set("hi-IN en-IN bn-IN gu-IN kn-IN ml-IN mr-IN od-IN pa-IN ta-IN te-IN ur-IN as-IN brx-IN doi-IN ks-IN kok-IN mai-IN mni-IN ne-IN sa-IN sat-IN sd-IN".split(" "));
-export const parseLanguage = (code) => (code === "or-IN" ? "od-IN" : LANGS.has(code) ? code : null);
 
 // ---------- what was read ----------
 export async function saved(bookId) {
@@ -126,77 +125,61 @@ export async function checkPages(pdf, { OPS, signal, onProgress, pause, keep } =
 
 export const candidates = (check, read = {}) => (check ? [...check.scan, ...check.garbled, ...check.figure].filter((n) => !read[n]).sort((a, b) => a - b) : []);
 
-// ---------- Sarvam Document AI ----------
-// Read the given pages (1-based) of a PDF. Returns { pages: { n: {...} }, failed: [n] }.
-// onProgress(done, total) counts pages.
-export async function readPages(bytes, pageNums, { conn, language, signal, onProgress, onPages, toFile } = {}) {
-  // The same SDK client the translate and speech calls use, so Document AI goes out the
-  // same way those calls do.
-  const client = new SarvamAIClient({ apiSubscriptionKey: conn.apiKey, ...(conn.baseUrl ? { baseUrl: conn.baseUrl } : {}) });
-  const opts = { abortSignal: signal };
-  const call = async (fn) => {
-    try {
-      return await fn();
-    } catch (e) {
-      if (e?.name === "AbortError") throw e;
-      // A request that never got a response: usually CORS or a network block.
-      if (e instanceof TypeError || (!e?.statusCode && /fetch|network/i.test(String(e?.message)))) {
-        const host = new URL(conn.baseUrl || "https://api.sarvam.ai").host;
-        throw new Error(`Couldn't reach Sarvam Document AI from this browser (${host}). It may be blocked by CORS or the network. Settings → AI providers → baseUrl can point to your own proxy.`);
-      }
-      if (e?.statusCode) throw new Error(errorText(e.statusCode, e.body || {}));
-      throw e;
+// ---------- reading with a provider ----------
+// Read the given pages (1-based) of a PDF with a page reader (ai.pageReader()).
+// Returns { failed: [n] }; onPages({ n: result }) gets pages as they come back,
+// so stopping halfway loses nothing already paid for. onProgress(done, total).
+export function readPages(reader, { bytes, pdf, pages, language, signal, onProgress, onPages }) {
+  const opts = { provider: reader.provider(), model: reader.model || undefined, pages, language: language === "auto" ? null : language, signal, onProgress, onPages };
+  return reader.engine === "sarvam" ? readAsDocument({ ...opts, bytes }) : readAsImages({ ...opts, pdf });
+}
+
+// Document AI: files of up to 20 pages at a time.
+async function readAsDocument({ provider, model, bytes, pages, language, signal, onProgress, onPages }) {
+  const failed = [];
+  for (let i = 0; i < pages.length; i += DOC_PAGES_PER_JOB) {
+    const chunk = pages.slice(i, i + DOC_PAGES_PER_JOB);
+    const r = await provider.readDocument({ file: await pagesFile(bytes, chunk), language, model, signal });
+    if (r.error && pages.length === chunk.length) throw new Error(r.error);
+    const got = {};
+    for (const p of r.pages || []) {
+      const n = chunk[(p.page_num || 0) - 1];
+      if (!n || (p.status && !/^(completed|succeeded|success|ok)$/i.test(p.status))) continue;
+      got[n] = pageResult(p);
     }
-  };
-  const result = { pages: {}, failed: [] };
-  let done = 0;
-  for (let i = 0; i < pageNums.length; i += PAGES_PER_JOB) {
-    const chunk = pageNums.slice(i, i + PAGES_PER_JOB);
-    const file = await (toFile || pagesFile)(bytes, chunk);
-    const job = await call(() => client.docAi.parse({ file: [file], output_format: "md", ...(language ? { language } : {}) }, opts));
-    let status = job.status;
-    while (!DONE.has(status)) {
-      await wait(POLL_MS, signal);
-      status = (await call(() => client.docAi.getStatus(job.job_id, undefined, opts))).status;
-    }
-    if (status === "failed" || status === "rejected") {
-      const r = await call(() => client.docAi.getResults(job.job_id, undefined, opts)).catch(() => null);
-      const why = r?.documents?.[0]?.error?.message || r?.documents?.[0]?.error || status;
-      if (pageNums.length === chunk.length) throw new Error(`Sarvam Document AI: ${typeof why === "string" ? why : status}`);
-      result.failed.push(...chunk);
-    } else {
-      const r = await call(() => client.docAi.getResults(job.job_id, undefined, opts));
-      const got = {};
-      for (const p of r.documents?.[0]?.pages || []) {
-        const n = chunk[(p.page_num || 0) - 1];
-        if (!n || (p.status && !/^(completed|succeeded|success|ok)$/i.test(p.status))) continue;
-        got[n] = pageResult(p);
-      }
-      Object.assign(result.pages, got);
-      result.failed.push(...chunk.filter((n) => !got[n]));
-      // Kept as each part finishes, so stopping halfway loses nothing already paid for.
-      await onPages?.(got);
-    }
-    done += chunk.length;
-    onProgress?.(done, pageNums.length);
+    failed.push(...chunk.filter((n) => !got[n]));
+    if (Object.keys(got).length) await onPages?.(got);
+    onProgress?.(Math.min(pages.length, i + chunk.length), pages.length);
   }
-  return result;
+  return { failed };
 }
 
-function errorText(status, body) {
-  const msg = body?.error?.message || body?.message || body?.detail || body?.title || "";
-  if (status === 401 || status === 403) return "Sarvam refused the API key. Check it in Settings → AI providers.";
-  if (status === 402) return "Your Sarvam account has no credits left. Add credits at indus.sarvam.ai.";
-  if (status === 429) return "Sarvam is busy (rate limit). Try again in a minute.";
-  return `Sarvam Document AI: ${typeof msg === "string" && msg ? msg : `HTTP ${status}`}`;
+// A model that sees: one page picture per request.
+async function readAsImages({ provider, model, pdf, pages, language, signal, onProgress, onPages }) {
+  const failed = [];
+  for (const [i, n] of pages.entries()) {
+    if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+    try {
+      const { blob } = await pageImage(pdf, n, { longSide: 2000, type: "image/jpeg", quality: 0.9 });
+      const text = await provider.readImage({ image: await blobToDataUrl(blob), language, model, signal });
+      if (text) await onPages?.({ [n]: textResult(text) });
+      else failed.push(n);
+    } catch (e) {
+      // One bad page is left out; a refused key, a missing model, no credits or
+      // nothing read so far would fail on every page: stop and say why.
+      if (signal?.aborted || failed.length === i || [401, 402, 403, 404, 429].includes(e.status)) throw e;
+      failed.push(n);
+    }
+    onProgress?.(i + 1, pages.length);
+  }
+  return { failed };
 }
 
-const wait = (ms, signal) =>
-  new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(new DOMException("Stopped", "AbortError"));
-    const tm = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => (clearTimeout(tm), reject(new DOMException("Stopped", "AbortError"))), { once: true });
-  });
+// A page read as plain text, without places on the page: one block over most of it.
+export function textResult(text) {
+  const words = text.replace(/^\[Picture: .*\]$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  return { text, blocks: words ? [{ tag: "page", box: [0.06, 0.05, 0.94, 0.95], text: words }] : [] };
+}
 
 // A PDF holding just these pages (pdf-lib); if the file won't copy, the pages
 // drawn as pictures in a ZIP, which Parse also takes.
@@ -220,14 +203,8 @@ async function pagesZip(bytes, pageNums) {
     const pdf = await task.promise;
     const files = {};
     for (const [i, n] of pageNums.entries()) {
-      const page = await pdf.getPage(n);
-      const vp1 = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: Math.min(3, 2000 / Math.max(vp1.width, vp1.height)) });
-      const canvas = new OffscreenCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-      await page.render({ canvas, viewport }).promise;
-      const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+      const { blob } = await pageImage(pdf, n, { longSide: 2000, maxScale: 3, type: "image/jpeg", quality: 0.9 });
       files[`page_${String(i + 1).padStart(3, "0")}.jpg`] = [new Uint8Array(await blob.arrayBuffer()), { level: 0 }];
-      page.cleanup();
     }
     return new File([zipSync(files)], "pages.zip", { type: "application/zip" });
   } finally {

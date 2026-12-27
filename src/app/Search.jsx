@@ -153,7 +153,7 @@ export function MeaningNote({ bookIds, compact = false }) {
 // Progress while books are made searchable by meaning (shown over any view).
 export function IndexingBar() {
   const x = useStore((s) => s.indexing);
-  if (!x) return null;
+  if (!x || x.hidden) return null;
   const pct = x.total ? Math.round((x.done / x.total) * 100) : 0;
   return (
     <div className="indexing-bar" id="indexing-bar" role="status">
@@ -162,7 +162,8 @@ export function IndexingBar() {
         <strong>{t("srch.indexing", { title: x.title, i: x.i, n: x.n })}</strong>
         <progress max="100" value={pct} />
       </div>
-      <IconBtn className="xs" icon="x" size={15} tip={t("srch.stop")} onClick={x.stop} />
+      <IconBtn className="xs" icon="stop" size={15} tip={t("srch.stop")} onClick={x.stop} />
+      <IconBtn className="xs" id="indexing-hide" icon="x" size={15} tip={t("read.minimize")} onClick={() => app.set((s) => ({ indexing: s.indexing && { ...s.indexing, hidden: true } }))} />
     </div>
   );
 }

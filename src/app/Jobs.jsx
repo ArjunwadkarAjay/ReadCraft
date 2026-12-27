@@ -25,7 +25,8 @@ export function JobsButton() {
   const jobs = useStore((s) => s.jobs);
   const running = jobs.find((j) => j.status === "running");
   const waiting = jobs.filter((j) => j.status === "queued").length;
-  if (!jobs.length) return null;
+  const indexing = useStore((s) => s.indexing);
+  if (!jobs.length && !indexing) return null;
   const pct = running ? Math.round(((running.next || 0) / running.total) * 100) : 0;
   const tip = running ? t("job.runningTip", { what: label(running), pct }) + (waiting ? ` · ${t("job.waiting", { n: waiting })}` : "") : t("job.title");
   return (
@@ -233,13 +234,30 @@ function statusText(j) {
 function JobList({ close }) {
   const jobs = useStore((s) => s.jobs);
   const book = useStore((s) => s.book);
+  const x = useStore((s) => s.indexing); // books being made searchable by meaning
   const finished = jobs.filter((j) => ["done", "cancelled"].includes(j.status));
   return (
     <>
       <Head title={t("job.title")} sub={t("job.sub")} close={close} />
       <div className="job-list-wrap">
         {book && <Btn className="primary block" id="job-new" icon="plus" label={t("job.newFor", { title: book.title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "") })} onClick={() => openJobs({})} />}
-        {!jobs.length ? (
+        {x && (
+          <div className="job-item s-running" id="job-indexing">
+            <span className="job-icon">
+              <Icon name="search" size={18} />
+            </span>
+            <div className="job-main">
+              <strong>{t("srch.indexing", { title: x.title, i: x.i, n: x.n })}</strong>
+              <div className="job-bar" role="progressbar" aria-valuemin={0} aria-valuemax={x.total} aria-valuenow={x.done}>
+                <span style={{ width: `${x.total ? (x.done / x.total) * 100 : 0}%` }} />
+              </div>
+            </div>
+            <div className="job-actions">
+              <IconBtn className="sm" icon="x" size={17} tip={t("srch.stop")} onClick={x.stop} />
+            </div>
+          </div>
+        )}
+        {!jobs.length ? !x && (
           <Empty icon="layers">
             <p>{t(book ? "job.empty" : "job.emptyNoBook")}</p>
           </Empty>

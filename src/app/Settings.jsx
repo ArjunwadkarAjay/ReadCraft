@@ -2,8 +2,8 @@
 //   Appearance · AI providers · Features · Reading · Storage & data · Desktop app · About
 import { useEffect, useState } from "react";
 import { SearchSettings } from "./Search.jsx";
-import { CAPABILITIES, CONNECTION_TYPES, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
-import { SARVAM_CHAT_MODELS, SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS, SARVAM_VOICES } from "../providers/sarvam.js";
+import { CAPABILITIES, CONNECTION_TYPES, DEVICE, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
+import { SARVAM_CHAT_MODELS, SARVAM_OCR_MODELS, SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS, SARVAM_VOICES } from "../providers/sarvam.js";
 import { currentLocale, t } from "../i18n/index.js";
 import { ocrLanguages } from "../reader/ocr.js";
 import { LanguagePicker } from "./LanguagePicker.jsx";
@@ -12,21 +12,23 @@ import { storageKind, local } from "../storage/local.js";
 import { formatBytes, hue } from "../ui/dom.js";
 import { app, busy, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { useBusy, useSettings } from "./hooks.js";
-import { clearAll, engineChoices, exportBackup, importBackup, setPageText } from "./actions.js";
+import { clearAll, exportBackup, importBackup, setPageText } from "./actions.js";
 import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Field, Icon, IconBtn, LangOptions, Switch } from "./ui.jsx";
 import { PrivacySection } from "./Vault.jsx";
 import { INSTALL_CMDS, INSTALL_STEPS } from "../installSteps.js";
-import { checkConnection, usable } from "../providers/models.js";
+import { ai } from "../providers/index.js";
+import { checkConnection, hasKey, usable } from "../providers/models.js";
 
 const MODEL_HINTS = {
-  sarvam: { chat: SARVAM_CHAT_MODELS, translate: SARVAM_TRANSLATE_MODELS, tts: SARVAM_TTS_MODELS },
+  sarvam: { chat: SARVAM_CHAT_MODELS, translate: SARVAM_TRANSLATE_MODELS, tts: SARVAM_TTS_MODELS, ocr: SARVAM_OCR_MODELS },
   "openai-compatible": {
     chat: ["openai/gpt-4o-mini", "gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct", "llama3.2"],
     translate: ["openai/gpt-4o-mini", "gpt-4o-mini"],
     tts: ["gpt-4o-mini-tts", "tts-1"],
     image: ["gpt-image-1", "dall-e-3"],
+    ocr: ["openai/gpt-4o-mini", "gpt-4o-mini", "llama3.2-vision"],
   },
   huggingface: { image: ["black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"] },
   browser: {},
@@ -125,7 +127,7 @@ function Providers() {
       <div className="provider-list">
         {s.connections.map((c, i) => {
           const type = CONNECTION_TYPES[c.type];
-          const status = !type.needsKey ? ["ok", t("prov.noKey")] : c.apiKey ? ["ok", t("prov.ready")] : ["warn", t("prov.needsKey")];
+          const status = !type.needsKey ? ["ok", t("prov.noKey")] : hasKey(c) ? ["ok", t("prov.ready")] : ["warn", t("prov.needsKey")];
           return (
             <details
               key={c.id}
@@ -208,7 +210,12 @@ function Providers() {
 
 function Features() {
   const [s, update] = useDraft();
-  const setR = (cap, patch) => update((n) => Object.assign(n.routing[cap], patch));
+  const setR = (cap, patch) =>
+    update((n) => {
+      Object.assign(n.routing[cap], patch);
+      // Chosen here: reading pages by hand doesn't ask again.
+      if (cap === "ocr") n.reading.pageRead = { ...n.reading.pageRead, chosen: true };
+    });
   return (
     <div className="feature-list">
       {Object.entries(CAPABILITIES).map(([cap, meta]) => (
@@ -223,6 +230,7 @@ function Features() {
 function FeatureRow({ cap, meta, s, setR }) {
   const r = s.routing[cap];
   const conn = s.connections.find((c) => c.id === r.connection);
+  const onDevice = meta.device && !conn; // nothing to connect: runs in the app
   const type = conn?.type;
   const able = s.connections.filter((c) => CONNECTION_TYPES[c.type].capabilities.includes(cap));
   const ready = able.filter(usable);
@@ -265,7 +273,7 @@ function FeatureRow({ cap, meta, s, setR }) {
       <div className="feat-controls">
         <Field label={t("feat.provider")}>
           <select
-            value={r.connection || ""}
+            value={conn?.id || (meta.device ? DEVICE : "")}
             onChange={(e) => {
               const connection = e.target.value || null;
               const ty = s.connections.find((c) => c.id === connection)?.type;
@@ -273,7 +281,7 @@ function FeatureRow({ cap, meta, s, setR }) {
               setR({ connection, model: MODEL_HINTS[ty]?.[cap]?.[0] || "", ...(cap === "tts" ? { voice: VOICE_HINTS[ty]?.[0] || "" } : {}) });
             }}
           >
-            <option value="">{t("feat.off")}</option>
+            {meta.device ? <option value={DEVICE}>{t("feat.device")}</option> : <option value="">{t("feat.off")}</option>}
             {ready.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -303,6 +311,7 @@ function FeatureRow({ cap, meta, s, setR }) {
             )}
           </Field>
         )}
+        {cap === "ocr" && onDevice && <OcrLanguage />}
         {cap === "tts" && VOICE_HINTS[type] && usable(conn) && (
           <Field label={t("feat.voice")}>
             <select value={r.voice || ""} onChange={(e) => setR({ voice: e.target.value })}>
@@ -316,7 +325,8 @@ function FeatureRow({ cap, meta, s, setR }) {
           </Field>
         )}
       </div>
-      {(status || !ready.length) && (
+      {cap === "ocr" && <p className="feat-status">{t(onDevice ? "feat.ocr.device" : type === "sarvam" ? "feat.ocr.sarvam" : "feat.ocr.vision", { name: conn?.name })}</p>}
+      {(status || !ready.length) && !onDevice && (
         <p className={`feat-status ${status?.[0] || "warn"}`} role="status">
           {status?.[0] === "ok" && <Icon name="check" size={14} />}
           <span>{status ? status[1] : t("feat.noneReady")}</span>
@@ -383,45 +393,42 @@ function Reading() {
   );
 }
 
-// Pages without usable text (scans, old fonts): read them when a PDF is added, and how.
+// The language Tesseract reads in (Settings → Features, when pages are read on this device).
+function OcrLanguage() {
+  const [s, update] = useDraft();
+  return (
+    <Field label={t("read.lang")} hint={t("read.langHint")}>
+      <select id="page-read-lang" value={s.reading.pageRead?.lang || "auto"} onChange={(e) => update((n) => (n.reading.pageRead = { ...n.reading.pageRead, lang: e.target.value }))}>
+        <option value="auto">{t("read.langAuto")}</option>
+        {ocrLanguages(currentLocale()).map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+// Pages without usable text (scans, old fonts): whether to read them when a PDF
+// is added. Who reads them is chosen with the other features.
 function PageReading() {
   const [s, update] = useDraft();
-  const o = { auto: true, engine: "device", lang: "auto", ...(s.reading.pageRead || {}) };
-  const set = (patch) => update((n) => (n.reading.pageRead = { ...o, ...patch }));
-  const conn = s.connections.find((c) => c.type === "sarvam" && c.apiKey);
+  const reader = ai.pageReader();
+  const name = reader.engine === "device" ? t("read.device") : reader.engine === "sarvam" ? t("read.sarvam") : [reader.name, reader.model].filter(Boolean).join(" · ");
   return (
     <section className="group" id="page-read">
       <h4>{t("read.settings")}</h4>
       <small className="field-hint">{t("read.settingsHint")}</small>
-      <Switch checked={o.auto} onChange={(v) => set({ auto: v })} label={t("read.auto")} id="page-read-auto" />
-      <div className="choice-list" role="radiogroup" aria-label={t("read.engine")}>
-        {engineChoices(conn, 0).map((c) => (
-          <label key={c.value} className={`choice${o.engine === c.value ? " on" : ""}`} data-choice={c.value}>
-            <input type="radio" name="page-read-engine" value={c.value} checked={o.engine === c.value} onChange={() => set({ engine: c.value, chosen: true })} />
-            <span>
-              <strong>{c.label}</strong>
-              <small>{c.hint}</small>
-            </span>
-          </label>
-        ))}
-      </div>
-      {o.engine === "sarvam" && !conn && (
-        <button type="button" className="btn sm" onClick={() => app.set({ settingsSection: "providers" })}>
-          {t("docai.addKey")}
+      <Switch checked={s.reading.pageRead?.auto !== false} onChange={(v) => update((n) => (n.reading.pageRead = { ...n.reading.pageRead, auto: v }))} label={t("read.auto")} id="page-read-auto" />
+      <p className="feat-status">
+        <span>
+          {t("read.engine")}: <strong>{name}</strong>
+        </span>
+        <button type="button" className="btn ghost sm" id="page-read-change" onClick={() => app.set({ settingsSection: "features" })}>
+          {t("read.change")}
         </button>
-      )}
-      {o.engine === "device" && (
-        <Field label={t("read.lang")} hint={t("read.langHint")}>
-          <select id="page-read-lang" value={o.lang} onChange={(e) => set({ lang: e.target.value })}>
-            <option value="auto">{t("read.langAuto")}</option>
-            {ocrLanguages(currentLocale()).map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </Field>
-      )}
+      </p>
     </section>
   );
 }

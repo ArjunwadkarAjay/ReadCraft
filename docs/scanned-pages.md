@@ -4,7 +4,8 @@ Some PDFs have pages with no usable text: scans, photographed pages, pages
 whose text comes out as gibberish (broken font encodings), and charts or
 tables that are pictures. ReadCraft can read those pages with
 [Sarvam Document AI](https://docs.sarvam.ai/doc-ai/parse/overview) (Parse,
-on Sarvam Vision) or for free on this device with
+on Sarvam Vision), with any model that sees images on an OpenAI-compatible
+service, or for free on this device with
 [Tesseract](https://github.com/tesseract-ocr/tesseract) (through
 [tesseract.js](https://github.com/naptha/tesseract.js)), and only those pages.
 
@@ -30,17 +31,26 @@ book opens straight away; each page shows a small label (*No usable text*,
 soon as it is read. The job can be paused, resumed or cancelled from the
 reader bar or Jobs, and carries on by itself after the app is reloaded.
 
-Settings → Reading → **Pages without text** chooses:
+The ✕ on the reader bar takes it off the page; the job carries on, and the Jobs
+button in the top bar shows how it's going.
 
-- **Read them when a PDF is added** (on by default). Off: the reader bar offers
-  reading when such a book is opened.
-- **On this device** (default) or **Sarvam Document AI**. The first time pages are read by hand, the dialog asks once and remembers the answer; after that (or once it is set here) it is not asked again.
-- The language for on-device reading: automatic (the book language, or Hindi
-  for an old-font book set to English) or any of the 123 languages.
+**Settings → Features → Reading scanned pages** chooses who reads them:
+
+- **On this device (Tesseract)**, the default, with its language: automatic
+  (found from the pages) or one of the languages Tesseract reads.
+- **Sarvam AI** (Document AI).
+- Any **OpenAI-compatible** connection, with a model that can see images
+  (OpenAI, OpenRouter, a local Ollama, ...).
+
+The first time pages are read by hand, a dialog asks once and remembers the
+answer. If a job stops with an error, trying it again uses the current choice.
+
+**Settings → Reading → Pages without text** chooses whether pages are read when
+a PDF is added (on by default) or only when asked from the reader bar.
 
 Books added before this checked and read the first time they are opened.
 
-## Two ways to read
+## Ways to read
 
 | | On this device | Sarvam Document AI |
 | --- | --- | --- |
@@ -49,6 +59,10 @@ Books added before this checked and read the first time they are opened.
 | Download | Engine (~4 MB) and the language model (1–10 MB), once | None |
 | Good at | Printed text in all 123 languages Tesseract reads (every major Indian script, Latin, Cyrillic, Arabic, Hebrew, CJK incl. vertical, Thai, Ethiopic, ...) | Also tables, picture descriptions, handwriting, hard scans |
 | Speed | A few seconds a page | About a minute for 20 pages |
+
+An OpenAI-compatible model gets one picture per page and costs what that service
+charges. It returns text without places on the page, so "Select the read text"
+lays the text over the page as one block.
 
 The dialog picks the device for text pages and Document AI when most pages are
 pictures or tables (if a Sarvam key is set). The language list defaults to the
@@ -73,7 +87,7 @@ number of pages and the price (₹0.50 a page on pay as you go). **Not now**
 hides the bar for that book; the zoom menu still has **Read pages without
 text** and, for any page, **Read this page with Document AI**.
 
-It needs a Sarvam AI key (Settings → AI providers). The page language is the
+It needs a Sarvam AI key (Settings → AI providers). (For Sarvam.) The page language is the
 book language in the reader settings, when Document AI supports it.
 
 ## What you get
@@ -94,7 +108,7 @@ halfway keeps what was read.
 
 - E-books (EPUB, Kindle, comics): only PDFs are checked.
 - On-device reading doesn't describe pictures or keep tables as rows; use
-  Document AI for those pages.
+  another provider for those pages.
 
 ## Seeing the original page
 
@@ -106,4 +120,4 @@ Pages are always shown as they are in the file. Every page that was read has a b
 
 Whatever the view, search, read aloud, Explain, Translate and Ask use the text that was read.
 
-The same menu reads that one page again with Sarvam Document AI. The text already read stays until Sarvam's reading arrives, so nothing is lost if it fails. On a page that couldn't be read clearly, the badge offers Sarvam for that page.
+The same menu reads that one page again with the provider chosen in Settings → Features (Sarvam Document AI when that is "On this device"). The text already read stays until the new reading arrives, so nothing is lost if it fails. On a page that couldn't be read clearly, the badge offers the same.

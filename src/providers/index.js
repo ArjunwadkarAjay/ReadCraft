@@ -1,10 +1,11 @@
 // The single seam between features and AI vendors. Features call `ai.*`;
-// which vendor answers is decided by Settings → Routing (or VITE_* defaults).
-import { getSettings, langName } from "../config.js";
-import { STT_LANGS as SARVAM_STT_LANGS, createSarvamProvider } from "./sarvam.js";
+// which vendor answers is decided by Settings → Features (or VITE_* defaults).
+import { CONNECTION_TYPES, getSettings, langName } from "../config.js";
+import { STT_LANGS as SARVAM_STT_LANGS, createSarvamProvider, sarvamConnection } from "./sarvam.js";
 import { createOpenAICompatibleProvider } from "./openaiCompatible.js";
 import { createHuggingFaceProvider } from "./huggingface.js";
 import { createBrowserProvider } from "./browser.js";
+import { hasKey, usable } from "./models.js";
 import { chunkText } from "./util.js";
 export { playback } from "./util.js";
 
@@ -17,17 +18,22 @@ const FACTORIES = {
 
 const cache = new Map();
 
+// The provider for one connection (made once per key and address).
+export function providerFor(conn) {
+  const key = JSON.stringify(conn);
+  if (!cache.has(key)) cache.set(key, FACTORIES[conn.type](conn));
+  return cache.get(key);
+}
+
 function resolve(capability) {
   const s = getSettings();
   const route = s.routing[capability];
-  if (!route?.connection) throw new Error(`No provider is set for “${capability}”. Choose one in Settings → Routing.`);
+  if (!route?.connection) throw new Error(`No provider is set for “${capability}”. Choose one in Settings → Features.`);
   const conn = s.connections.find((c) => c.id === route.connection);
-  if (!conn) throw new Error(`The connection for “${capability}” no longer exists. Check Settings → Routing.`);
-  const key = JSON.stringify(conn);
-  if (!cache.has(key)) cache.set(key, FACTORIES[conn.type](conn));
-  const provider = cache.get(key);
-  if (!provider[capability === "chat" ? "chat" : capability]) {
-    throw new Error(`“${conn.name}” can't do ${capability}. Pick another connection in Settings → Routing.`);
+  if (!conn) throw new Error(`The connection for “${capability}” no longer exists. Check Settings → Features.`);
+  const provider = providerFor(conn);
+  if (!provider[capability]) {
+    throw new Error(`“${conn.name}” can't do ${capability}. Pick another connection in Settings → Features.`);
   }
   return { provider, route, conn };
 }
@@ -43,14 +49,10 @@ export function isConfigured(capability) {
 
 // Chosen and able to run: a provider that needs a key has one. (isConfigured
 // only says a provider is chosen; a Sarvam picked without a key counts there.)
-const NEEDS_KEY = new Set(["sarvam", "huggingface"]);
 export function isReady(capability) {
   const s = getSettings();
   const conn = s.connections.find((c) => c.id === s.routing[capability]?.connection);
-  if (!conn) return false;
-  if (conn.type === "openai-compatible" && !conn.apiKey && !/localhost|127\.0\.0\.1/.test(conn.baseUrl || "")) return false;
-  if (NEEDS_KEY.has(conn.type) && !conn.apiKey) return false;
-  return isConfigured(capability);
+  return hasKey(conn) && isConfigured(capability);
 }
 
 export const ai = {
@@ -73,7 +75,7 @@ export const ai = {
     let { provider, route } = resolve("tts");
     // A voice that doesn't speak this language: use the device's own voice.
     if (provider.ttsLangs && !provider.ttsLangs.includes(lang)) {
-      if (!("speechSynthesis" in window)) throw new Error(`No voice for ${langName(lang)} here. Route Read aloud to another provider in Settings → Routing.`);
+      if (!("speechSynthesis" in window)) throw new Error(`No voice for ${langName(lang)} here. Route Read aloud to another provider in Settings → Features.`);
       provider = createBrowserProvider();
       route = {};
     }
@@ -106,14 +108,34 @@ export const ai = {
   // needed). Null when none is set up: callers fall back to the browser's own.
   sttConnection(lang) {
     if (lang && !SARVAM_STT_LANGS.includes(lang)) return null; // the browser's recognition handles other languages
-    return getSettings().connections.find((c) => c.type === "sarvam" && c.apiKey) || null;
+    return sarvamConnection();
   },
   async transcribe(blob, lang) {
     const conn = this.sttConnection();
     if (!conn) throw new Error("Speech to text needs a Sarvam key (Settings → AI providers).");
-    const key = JSON.stringify(conn);
-    if (!cache.has(key)) cache.set(key, FACTORIES[conn.type](conn));
-    return cache.get(key).stt({ blob, lang });
+    return providerFor(conn).stt({ blob, lang });
+  },
+
+  // Who reads pages without text (Settings → Features → Reading scanned pages),
+  // or, given a job's { engine, connection, model }, who that job asked for.
+  //   engine "device"  Tesseract on this device (reader/ocr.js): no provider
+  //          "sarvam"  Sarvam Document AI: provider.readDocument
+  //          "vision"  a model that sees, on any OpenAI-compatible service: provider.readImage
+  // ready: whether it can run now. provider() throws when it can't.
+  pageReader(want) {
+    const s = getSettings();
+    const r = want || s.routing.ocr || {};
+    const byId = s.connections.find((c) => c.id === r.connection && CONNECTION_TYPES[c.type].capabilities.includes("ocr"));
+    const conn = byId || (r.engine === "sarvam" ? sarvamConnection() : null);
+    const engine = conn ? (conn.type === "sarvam" ? "sarvam" : "vision") : r.engine || "device";
+    return {
+      engine,
+      connection: conn?.id || null,
+      model: r.model || "",
+      name: conn?.name || "",
+      ready: engine === "device" || (usable(conn) && (engine === "sarvam" || Boolean(r.model))),
+      provider: () => providerFor(conn),
+    };
   },
 
   async image(prompt) {
