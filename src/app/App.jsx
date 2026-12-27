@@ -19,6 +19,7 @@ import { JobsButton, JobsDialog } from "./Jobs.jsx";
 import { BookDataDialog } from "./BookData.jsx";
 import { VaultDialog } from "./Vault.jsx";
 import { ConnectAiDialog } from "./ConnectAi.jsx";
+import { PaletteDialog, SearchButton, useSearchKeys } from "./Palette.jsx";
 import { ModelDialog } from "./ModelDialog.jsx";
 import { isReady } from "../providers/index.js";
 import { Icon, IconBtn } from "./ui.jsx";
@@ -118,6 +119,7 @@ export function App() {
   const numPages = useStore((s) => s.numPages);
   useLocale(); // re-render everything when the interface language changes
   useFileDrop();
+  useSearchKeys();
   useEffect(() => {
     applyTheme(settings.appearance);
   }, [settings.appearance]);
@@ -137,6 +139,7 @@ export function App() {
           </a>
           <ViewSwitch />
           <span className="spacer" />
+          <SearchButton />
           <AiPill />
           <StoragePill />
           <JobsButton />
@@ -166,6 +169,7 @@ export function App() {
       <VaultDialog />
       <ConnectAiDialog />
       <ModelDialog />
+      <PaletteDialog />
       <IndexingBar />
       <AskDialog />
       <Menu />

@@ -1,5 +1,6 @@
 // Reader: pdf.js stage, page dock, selection toolbar, tool panel (side panel on
 // desktop, draggable bottom sheet on phones) and the tab rail / tab bar.
+import { FindBar } from "./Palette.jsx";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { LEVELS } from "../features/prompts.js";
 import { t } from "../i18n/index.js";
@@ -649,6 +650,7 @@ export function ReaderView({ hidden }) {
       <div className="stage" id="stage" ref={stageRef}>
         <div id="viewer" className="viewer" ref={viewerRef} />
         <ScanNotice />
+        <FindBar />
         <Dock />
         <DrawBar />
         <SelectionToolbar stageRef={stageRef} panelRef={panelRef} />

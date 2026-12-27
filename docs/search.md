@@ -33,6 +33,22 @@ they're opened once.
 - Results from both are merged with reciprocal rank fusion. A result found by meaning
   carries a *meaning* tag.
 
+## The search box and find bar
+
+**Ctrl+K** (**⌘K** on Apple), or *Search* in the top bar, opens one search box anywhere
+(`src/app/Palette.jsx`). It starts where the reader is and says so: the open book, or the
+library folder or section on screen; Tab or the buttons widen it to the whole library.
+It lists every exact match (`src/search/find.js`), grouped by what it is: books and
+folders, book text, translations, explanations, summaries, rewrites, notes, questions and
+answers, stories. Case, line breaks, quote and dash styles and end-of-line hyphens don't
+matter. When the exact words are rare it adds *Related passages* from the ranked search
+above. In a book, a number goes to that page.
+
+Choosing book text opens the find bar in the reader, also on **Ctrl+F** / **⌘F**: every
+match is marked on the pages (`src/reader/findMarks.js`), Enter and Shift+Enter (or F3,
+Ctrl/⌘+G) step through them. Other results open their card, story or conversation.
+Nothing here uses AI, except meaning search for books set up for it.
+
 ## Answers with sources
 
 Ask (one book), Ask library (all books) and Talk retrieve the best passages and notes and

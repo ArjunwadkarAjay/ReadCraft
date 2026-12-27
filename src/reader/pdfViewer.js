@@ -10,6 +10,7 @@ import { enableTextSelection } from "./textSelection.js";
 import { attachPinchZoom } from "./pinchZoom.js";
 import { rotRect, unrot } from "./geometry.js";
 import { MarkLayer } from "./marks.js";
+import { drawFindMarks } from "./findMarks.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -279,6 +280,7 @@ export class PdfViewer {
     this.textCache.clear();
     this.readPages = {};
     this.pageViews = {};
+    this.setFind(null);
     this.container.innerHTML = "";
   }
 
@@ -496,6 +498,7 @@ export class PdfViewer {
     slot.rendered = true;
     slot.rendering = false;
     this.drawHighlights(n);
+    this.drawFind(n);
     this.marks.draw(n);
     this.trimRendered();
   }
@@ -540,6 +543,7 @@ export class PdfViewer {
     slot.rendered = true;
     slot.rendering = false;
     this.drawHighlights(n);
+    this.drawFind(n);
     this.marks.draw(n);
     this.trimRendered();
   }
@@ -708,6 +712,52 @@ export class PdfViewer {
   setHighlights(list) {
     this.highlights = list;
     for (let n = 1; n <= this.numPages; n++) this.drawHighlights(n);
+  }
+
+  // Find: mark every match of `re` on the pages (null: stop). `at` is the match
+  // being looked at, { page, k }: the k-th on its page.
+  setFind(re, at = null) {
+    this.find = re && { re, at };
+    this.container.classList.toggle("finding", Boolean(re));
+    for (let n = 1; n < this.pages.length; n++) if (this.pages[n].rendered) this.drawFind(n);
+  }
+  drawFind(n) {
+    const el = this.pages[n]?.el;
+    if (el) drawFindMarks(el, this.find?.re, this.find?.at?.page === n ? this.find.at.k : -1);
+  }
+
+  // Bring the match being looked at into view, once its page is drawn.
+  async revealFind() {
+    const find = this.find;
+    if (!find?.at) return;
+    const slot = this.pages[find.at.page];
+    if (!slot) return;
+    const c = this.container;
+    if (!slot.rendered) this.goTo(find.at.page);
+    const center = () => {
+      const m = slot.el.querySelector(".find-mark.on");
+      if (!m) return this.currentPage !== find.at.page && this.goTo(find.at.page);
+      const r = m.getBoundingClientRect();
+      const box = c.getBoundingClientRect();
+      const seen = r.top > box.top + 70 && r.bottom < box.bottom - 90 && r.left > box.left && r.right < box.right;
+      if (seen) return;
+      const prev = c.style.scrollBehavior;
+      c.style.scrollBehavior = "auto";
+      c.scrollTop += r.top - box.top - box.height * 0.38;
+      if (r.left < box.left || r.right > box.right) c.scrollLeft += r.left - box.left - box.width / 2;
+      c.style.scrollBehavior = prev;
+    };
+    for (let i = 0; i < 80 && this.find === find; i++) {
+      if (slot.rendered && c.clientHeight) {
+        center();
+        // Pages above may still settle to their real height.
+        await new Promise((r) => setTimeout(r, 250));
+        if (this.find === find) center();
+        return;
+      }
+      if (i === 5) this.goTo(find.at.page); // the reader may only just have been shown
+      await new Promise((r) => setTimeout(r, 80));
+    }
   }
 
   makeAnnotLayer() {

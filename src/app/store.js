@@ -40,6 +40,8 @@ export const app = createStore({
   pendingNotes: [], // rewrites being written: shown on the page, not saved yet
   draw: null, // { tool: "pen"|"marker"|"text"|"eraser", color, width, size } while drawing on pages
   canUndo: false,
+  palette: false, // the search box (Ctrl/Cmd+K)
+  find: null, // { q, hits: [{ page, k }], i, loading, n } the reader's find bar
   pickModel: null, // { capability, error?, retry? } the "Choose another model" dialog
   connectAi: null, // { capability, retry? } the "Connect AI" dialog
   scan: null,

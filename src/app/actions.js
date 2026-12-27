@@ -15,6 +15,7 @@ import { writeStory } from "../features/story.js";
 import { offerModel } from "./models.js";
 import { findCopy, findSame, makeNote, putNote, withoutCopies, download } from "../features/knowledge.js";
 import * as search from "../search/index.js";
+import { matches, pattern } from "../search/find.js";
 import { DOC_PRICE_PER_PAGE } from "../providers/sarvam.js";
 import * as docai from "../reader/docai.js";
 import { ocrLanguages, ocrLangFor } from "../reader/ocr.js";
@@ -212,6 +213,7 @@ export async function openBook(book, bytes) {
   book.notes = withoutCopies(book.notes);
   stopListening();
   book.openedAt = Date.now();
+  closeFind();
   app.set({ book, chat: book.chat || [], talk: book.talk || [], talkOpen: false, annot: null, pendingNotes: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
   document.title = `${book.title} · ReadCraft`;
   showView("reader");
@@ -368,6 +370,7 @@ export async function deleteItem(item) {
 
 export function closeBook() {
   stopListening();
+  closeFind();
   viewer?.close();
   app.set({ book: null, view: "library", story: null });
   document.title = "ReadCraft";
@@ -701,6 +704,67 @@ export async function askQuestion(question) {
 
 // ---------- Search and ask across the library ----------
 export const searchLibrary = (query, opts) => search.search(query, opts);
+
+// ---------- Find in the open book ----------
+// app.find: { q, hits: [{ page, k }], i, loading, n }. Every match is marked on
+// the pages; the one at `i` is brought into view.
+let findRun = 0;
+let findTimer;
+export async function openFind(q, { page, exact = false } = {}) {
+  const book = S().book;
+  if (!book || !viewer) return;
+  clearTimeout(findTimer);
+  const run = ++findRun;
+  q = q.trim();
+  if (panelCovers()) setPanel(false);
+  app.set({ find: { q, hits: [], i: 0, loading: Boolean(q), n: run }, annot: null, toolbar: null });
+  if (!q) return viewer.setFind(null);
+  const hits = await matches(book, q).catch(() => []);
+  if (run !== findRun || S().book?.id !== book.id) return;
+  // From the page asked for on; round to the start when there's nothing after it.
+  const i = Math.max(0, hits.findIndex((h) => h.page >= (page || viewer.currentPage)));
+  app.set({ find: { q, hits, i, loading: false, n: run } });
+  viewer.setFind(pattern(q), hits[i]);
+  if (hits.length) viewer.revealFind();
+  else if (exact) goTo(page);
+}
+export function typeFind(q) {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(() => openFind(q), 180);
+}
+export function stepFind(d) {
+  const f = S().find;
+  if (!f?.hits.length) return;
+  const i = (f.i + d + f.hits.length) % f.hits.length;
+  app.set({ find: { ...f, i } });
+  viewer.setFind(pattern(f.q), f.hits[i]);
+  viewer.revealFind();
+}
+export function closeFind() {
+  clearTimeout(findTimer);
+  findRun++;
+  if (!S().find) return;
+  app.set({ find: null });
+  viewer?.setFind(null);
+}
+
+// Go to a highlight, which has no card, and flash it.
+export function showHighlight(id) {
+  const n = findNote(id);
+  if (!n) return;
+  if (!S().annotsOn) setAnnotationsOn(true);
+  if (panelCovers()) setPanel(false);
+  if (n.page !== viewer.currentPage) goTo(n.page);
+  let tries = 0;
+  const look = () => {
+    const marks = document.querySelectorAll(`.hl[data-id="${CSS.escape(id)}"]`);
+    if (!marks.length) return void (++tries < 25 && setTimeout(look, 120)); // the page is still being drawn
+    marks[0].scrollIntoView({ block: "center" });
+    for (const m of marks) m.classList.add("flash");
+    setTimeout(() => marks.forEach((m) => m.classList.remove("flash")), 1600);
+  };
+  setTimeout(look, 80);
+}
 
 // Open a search hit or a cited source: its book, at its page.
 export async function openSource(src) {

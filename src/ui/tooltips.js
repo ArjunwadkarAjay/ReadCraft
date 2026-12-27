@@ -73,6 +73,8 @@ export function initTooltips(root = document) {
   function show(el) {
     clearTimeout(hideTimer);
     clearTimeout(showTimer);
+    // Its button opened a dialog meanwhile: the hint would cover the dialog.
+    if (document.querySelector("dialog:modal") && !el.closest("dialog:modal")) return;
     if (trigger && trigger !== el) unlink();
     // Inside a modal dialog everything outside it is inert, so host the tip there.
     const host = el.closest("dialog[open]") || document.body;
@@ -149,6 +151,7 @@ export function initTooltips(root = document) {
   root.addEventListener("pointerdown", (e) => {
     lastPointer = e.pointerType;
     clearTimeout(pressTimer);
+    clearTimeout(showTimer); // pressed before the hint came: no longer needed
     if (trigger && !tip.contains(e.target)) hide();
     if (e.pointerType !== "touch") return;
     const el = findTrigger(e.target);
