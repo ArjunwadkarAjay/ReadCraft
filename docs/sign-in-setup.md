@@ -50,6 +50,11 @@ name are public by design, and Google treats a desktop client's "secret" as publ
    Add yourself to try it, then press **Publish app** (to *In production*) so anyone can
    sign in.
 
+5. **Branding verification** (shows the app's name and logo): Google wants proof that you
+   own the home page. In [Search Console](https://search.google.com/search-console), with
+   the same Google account, add a **URL prefix** property for the home page, choose **HTML
+   file**, and put that file in `public/`. Keep it there: removing it undoes the proof.
+
 ### 3. Website sign-in: OAuth client for the web
 
 1. **APIs & Services → Credentials → Create credentials → OAuth client ID**.
