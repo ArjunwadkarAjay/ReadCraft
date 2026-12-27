@@ -331,7 +331,7 @@ function PageReading() {
       <div className="choice-list" role="radiogroup" aria-label={t("read.engine")}>
         {engineChoices(conn, 0).map((c) => (
           <label key={c.value} className={`choice${o.engine === c.value ? " on" : ""}`} data-choice={c.value}>
-            <input type="radio" name="page-read-engine" value={c.value} checked={o.engine === c.value} onChange={() => set({ engine: c.value })} />
+            <input type="radio" name="page-read-engine" value={c.value} checked={o.engine === c.value} onChange={() => set({ engine: c.value, chosen: true })} />
             <span>
               <strong>{c.label}</strong>
               <small>{c.hint}</small>

@@ -34,7 +34,7 @@ Settings → Reading → **Pages without text** chooses:
 
 - **Read them when a PDF is added** (on by default). Off: the reader bar offers
   reading when such a book is opened.
-- **On this device** (default) or **Sarvam Document AI**.
+- **On this device** (default) or **Sarvam Document AI**. The first time pages are read by hand, the dialog asks once and remembers the answer; after that (or once it is set here) it is not asked again.
 - The language for on-device reading: automatic (the book language, or Hindi
   for an old-font book set to English) or any of the 123 languages.
 

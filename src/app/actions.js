@@ -795,9 +795,19 @@ export async function readWithDocAi(pages) {
   const o = readOpts();
   const lang = readLang(check, list, o.lang);
   const parts = [count("scan") && t("read.partScan", { n: count("scan") }), count("garbled") && t("read.partGarbled", { n: count("garbled") }), count("figure") && t("read.partFigure", { n: count("figure") })].filter(Boolean);
+  // Once the way to read has been chosen (here or in Settings), it isn't asked again.
+  if (o.chosen) {
+    if (o.engine === "sarvam" && !conn) {
+      toast(t("read.jobNeedsKey"), "info");
+      return openSettings("providers");
+    }
+    if (pages) await forgetRead(book.id, pages);
+    await readInBackground(book, { pages: list, engine: o.engine, lang: o.engine === "device" ? lang : null });
+    return toast(t("read.started"), "info");
+  }
   const answer = await ask({
     title: t("docai.title"),
-    message: pages ? t("read.onePage", { page: pages.join(", ") }) : t("read.summary", { n: list.length, parts: parts.join(", ") }),
+    message: `${pages ? t("read.onePage", { page: pages.join(", ") }) : t("read.summary", { n: list.length, parts: parts.join(", ") })}\n\n${t("read.remember")}`,
     choices: engineChoices(conn, list.length),
     choice: o.engine === "sarvam" || (conn && count("figure") > list.length / 2) ? "sarvam" : "device",
     select: { for: "device", label: t("read.lang"), options: ocrLanguages(currentLocale(), lang), value: lang },
@@ -805,12 +815,16 @@ export async function readWithDocAi(pages) {
   });
   if (!answer) return;
   const engine = answer.choice;
+  // Remember the choice (and a language picked by hand) for next time.
+  setPref("pageRead", { ...o, engine, chosen: true, ...(engine === "device" && answer.select && answer.select !== lang ? { lang: answer.select } : {}) });
   if (engine === "sarvam" && !conn) return openSettings("providers");
-  // Pages asked for by number are read even if they were read before.
-  if (pages) await docai.save(book.id, { pages: Object.fromEntries(Object.entries((await docai.saved(book.id)).pages).filter(([n]) => !pages.includes(Number(n)))) });
+  if (pages) await forgetRead(book.id, pages);
   await readInBackground(book, { pages: list, engine, lang: engine === "device" ? answer.select || lang : null });
   toast(t("read.started"), "info");
 }
+
+// Pages asked for by number are read even if they were read before.
+const forgetRead = async (bookId, pages) => docai.save(bookId, { pages: Object.fromEntries(Object.entries((await docai.saved(bookId)).pages).filter(([n]) => !pages.includes(Number(n)))) });
 
 // The two ways to read, as the dialog and Settings show them.
 export const engineChoices = (conn, n) => [

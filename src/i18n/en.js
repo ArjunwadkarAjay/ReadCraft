@@ -867,4 +867,5 @@ export default {
   "read.pageBusy": "Reading this page…",
   "read.pageWait": "Waiting to be read",
   "read.pageTodo": "No usable text",
+  "read.remember": "This choice is remembered; you can change it in Settings → Reading.",
 };
