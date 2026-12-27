@@ -9,7 +9,7 @@ import { isProtected } from "../storage/vault.js";
 import { forgetThumb } from "../features/thumbs.js";
 import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
-import { askMessages, libraryMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
+import { REWRITE_STYLES, askMessages, libraryMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
 import { makeNote, download } from "../features/knowledge.js";
 import * as search from "../search/index.js";
 import * as docai from "../reader/docai.js";
@@ -1159,7 +1159,7 @@ export async function downloadEditedPdf(id = S().book?.id) {
   const tid = toast(t("draw.saving"), "info", { sticky: true });
   try {
     const { pdfWithEdits } = await import("../features/pdfEdits.js");
-    const out = await pdfWithEdits(bytes, book);
+    const out = await pdfWithEdits(bytes, book, noteLabel);
     download(`${bookName(book.title)} (edited).pdf`, out, "application/pdf");
   } catch (e) {
     console.warn(e);
@@ -1167,6 +1167,14 @@ export async function downloadEditedPdf(id = S().book?.id) {
   } finally {
     dismissToast(tid);
   }
+}
+
+// The label written on each note in an exported PDF: its type, and for a rewrite the mode used.
+function noteLabel(n) {
+  const kind = t(`kind.${n.kind}`) || n.kind;
+  if (n.kind !== "rewrite") return kind;
+  const mode = n.style && REWRITE_STYLES[n.style] ? t(`rw.${n.style}`) : n.style;
+  return mode ? `${kind} · ${mode}` : kind;
 }
 
 // ---------- downloading books and folders ----------
@@ -1182,7 +1190,7 @@ async function bookFile(book, withEdits) {
   if (!withEdits || !hasEdits(book)) return { name: fileName(book.title), bytes };
   const { pdfWithEdits } = await import("../features/pdfEdits.js");
   const name = fileName(book.title).replace(/\.pdf$/i, "");
-  return { name: `${name} (${t("dl.withNotesTag")}).pdf`, bytes: await pdfWithEdits(bytes, book) };
+  return { name: `${name} (${t("dl.withNotesTag")}).pdf`, bytes: await pdfWithEdits(bytes, book, noteLabel) };
 }
 
 // Ask "with my notes and drawings" or "original" when it matters.
