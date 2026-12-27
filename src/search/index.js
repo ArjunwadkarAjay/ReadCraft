@@ -15,7 +15,8 @@
 import { local } from "../storage/local.js";
 import { pdfOptions } from "../reader/pdfjsAssets.js";
 import { detectFormat } from "../formats/index.js";
-import { embedder, normalize } from "./embed.js";
+import { embedder } from "./embed.js";
+import { normalize } from "../providers/util.js";
 import { overlay } from "../reader/docai.js";
 
 const PASSAGE = 900; // characters, about 150 words; passages overlap a little

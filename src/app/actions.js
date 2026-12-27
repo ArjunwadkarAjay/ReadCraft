@@ -1,6 +1,6 @@
 // App logic. Components call these; WebMCP tools call the same functions, so an
 // agent drives exactly what a person can do in the UI.
-import { getSettings, saveSettings, settingsWithoutSecrets } from "../config.js";
+import { DEVICE, DEVICE_ENGINES, LANGUAGES, getSettings, saveSettings, settingsWithoutSecrets } from "../config.js";
 import { ai, isConfigured, isReady, playback } from "../providers/index.js";
 import { PdfViewer } from "../reader/pdfViewer.js";
 import { detectFormat, isBookFile, bookName, BOOK_RE } from "../formats/index.js";
@@ -9,9 +9,13 @@ import { isProtected } from "../storage/vault.js";
 import { forgetThumb } from "../features/thumbs.js";
 import { connected, fetchBookFile, initSync, syncNow } from "../storage/sync.js";
 import { Library } from "../features/library.js";
-import { REWRITE_STYLES, askMessages, libraryMessages, talkMessages, explainMessages, parseJson, rewriteMessages, storyMessages, summaryMessages } from "../features/prompts.js";
-import { makeNote, download } from "../features/knowledge.js";
+import { askMessages, libraryMessages, talkMessages, explainMessages, rewriteMessages, summaryMessages } from "../features/prompts.js";
+import { detectLanguage } from "../features/language.js";
+import { writeStory } from "../features/story.js";
+import { offerModel } from "./models.js";
+import { findCopy, findSame, makeNote, putNote, withoutCopies, download } from "../features/knowledge.js";
 import * as search from "../search/index.js";
+import { DOC_PRICE_PER_PAGE } from "../providers/sarvam.js";
 import * as docai from "../reader/docai.js";
 import { ocrLanguages, ocrLangFor } from "../reader/ocr.js";
 import { embedder } from "../search/embed.js";
@@ -42,18 +46,57 @@ const bumpLib = () => app.set((s) => ({ libRev: s.libRev + 1 }));
 const phone = () => matchMedia(PHONE).matches;
 // The tool panel covers the page (bottom sheet or, sideways, a side sheet).
 const panelCovers = () => phone() || matchMedia(LANDSCAPE_PHONE).matches;
-// Whether the page shows a note's text over its passage. Rewrites (and
-// translations put on the page) follow Settings → Reading → "On the page",
-// unless that one passage was switched from its card (note.show).
-export const showsChanged = (n) => (n.show ? n.show === "changed" : (n.kind === "rewrite" || Boolean(n.overlay)) && prefs().pageText !== "original");
-export const highlights = () =>
-  [...(S().book?.notes || []), ...S().pendingNotes].filter((n) => n.rects?.length).map((n) => ({ ...n, overlayOn: n.pending || showsChanged(n) }));
+// Whether the page shows a note's text over its passage. Rewrites and
+// translations of a passage follow Settings → Reading → "On the page", unless
+// that one passage was switched from its card (note.show). Text for a whole
+// page covers it only when asked to.
+export const showsChanged = (n) => (n.show ? n.show === "changed" : Boolean(n.rects?.length) && (n.kind === "rewrite" || Boolean(n.overlay)) && prefs().pageText !== "original");
 
-// One passage: show its changed text or the original.
+// Whole-page translations and stories aren't notes, but show on the page like
+// them: as notes with ids of their own ("tr:3:hi-IN", "st:<time>").
+const asNote = {
+  tr: (x) => ({ ...x, id: `tr:${x.page}:${x.lang}`, kind: "translation", note: x.text, quote: "", rects: [] }),
+  st: (x) => ({ id: `st:${x.createdAt}`, page: x.from || 1, kind: "story", note: x.title, quote: "", rects: [], createdAt: x.createdAt }),
+};
+export const pageTranslations = (book) => (book?.translations || []).map(asNote.tr);
+const findTranslation = (id) => S().book?.translations.find((x) => asNote.tr(x).id === id);
+export function findNote(id) {
+  const tr = String(id).startsWith("tr:") && findTranslation(id);
+  return tr ? asNote.tr(tr) : S().book?.notes.find((x) => x.id === id);
+}
+
+// Everything made from the book, for the pages: beside its passage, or in the
+// page's corner when it is about the whole page.
+export const highlights = () => {
+  const b = S().book;
+  const all = [...(b?.notes || []), ...pageTranslations(b), ...(b?.stories || []).map(asNote.st), ...S().pendingNotes];
+  return all.map((n) => ({ ...n, overlayOn: n.pending || showsChanged(n) }));
+};
+
+// One passage or page: show its changed text or the original.
 export function showOnPage(id, changed) {
-  const n = S().book.notes.find((x) => x.id === id);
+  const n = findNote(id);
   if (!n) return;
+  if (changed && !S().annotsOn) setAnnotationsOn(true);
   updateNote(id, { show: changed ? "changed" : "original", ...(changed && n.kind === "translation" ? { overlay: true } : {}) });
+}
+
+// Go to where a result is on the page and open its card.
+export function openOnPage(id) {
+  const n = findNote(id);
+  if (!n) return;
+  if (!S().annotsOn) setAnnotationsOn(true);
+  if (panelCovers()) setPanel(false);
+  if (n.page !== viewer.currentPage) goTo(n.page);
+  let tries = 0;
+  const open = () => {
+    const pin = document.querySelector(`.annot-pin[data-id="${CSS.escape(id)}"]`);
+    if (!pin) return ++tries < 25 && setTimeout(open, 120); // the page is still being drawn
+    if (n.rects?.length) pin.scrollIntoView({ block: "center" });
+    // Scrolling closes an open card: open it once the page has come to rest.
+    setTimeout(() => app.set({ annot: { id, at: pin.getBoundingClientRect() }, toolbar: null }), 280);
+  };
+  setTimeout(open, 80);
 }
 
 // The app-wide choice; clears per-passage choices in the open book so all follow it.
@@ -63,7 +106,7 @@ export function setPageText(mode) {
   saveSettings(s);
   const b = S().book;
   if (b) {
-    for (const n of b.notes) delete n.show;
+    for (const n of b.notes) if (n.rects?.length) delete n.show;
     persistSoon();
     viewer?.setHighlights(highlights());
     bump();
@@ -81,7 +124,13 @@ export function attachViewer(el) {
       persistSoon();
       bump();
     },
-    onAnnotation: (id, button) => app.set({ annot: { id, at: button.getBoundingClientRect() }, toolbar: null }),
+    onAnnotation: (id, button) => {
+      if (id.startsWith("st:")) {
+        app.set({ story: S().book.stories.find((x) => asNote.st(x).id === id) || null, storyStatus: null });
+        return showTab("story");
+      }
+      app.set({ annot: { id, at: button.getBoundingClientRect() }, toolbar: null });
+    },
     onReadChip: (n, button) => readPageMenu(n, button),
     onScaleChange: (zoom, fit) => {
       app.set({ zoom, zoomFit: fit });
@@ -160,6 +209,7 @@ export async function openBook(book, bytes) {
   if (S().book && S().book.id !== book.id) await persistNow();
   // A job may have added to this book since the library list was read.
   if (S().book?.id !== book.id) book = (await local.getBook(book.id)) || book;
+  book.notes = withoutCopies(book.notes);
   stopListening();
   book.openedAt = Date.now();
   app.set({ book, chat: book.chat || [], talk: book.talk || [], talkOpen: false, annot: null, pendingNotes: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
@@ -286,7 +336,7 @@ export async function openItem(item) {
   if (item.kind === "translation") {
     setTimeout(() => viewer.goTo(item.data.page), 120);
     showTab("translate");
-    app.set({ translation: { ...item.data, quote: "", cached: true, n: Date.now() } });
+    app.set({ translation: { ...item.data, id: asNote.tr(item.data).id, quote: "", cached: true, n: Date.now() } });
   }
   if (item.kind === "story") {
     showTab("story");
@@ -372,85 +422,190 @@ export function needAi(capabilities, retry) {
 }
 export const connectAi = () => app.set({ connectAi: { capability: "chat" } });
 
+// Change a book wherever it lives: the open one in the reader, or the stored
+// copy. What an AI action makes goes to the book it was asked in, even when
+// another book has been opened by the time the answer arrives.
+// One change at a time: two at once on a stored copy would lose the first.
+let libTimer = 0;
+let changing = Promise.resolve();
+export function changeBook(id, fn) {
+  const next = changing.then(async () => {
+    if (S().book?.id === id) {
+      const r = fn(S().book);
+      await bookChanged();
+      return r;
+    }
+    const b = await local.getBook(id);
+    if (!b) throw new Error(t("job.bookGone"));
+    // Opened while it was being fetched: change the open one instead.
+    const open = S().book?.id === id;
+    const r = fn(open ? S().book : b);
+    if (open) await bookChanged();
+    else await local.putBook(b);
+    clearTimeout(libTimer);
+    libTimer = setTimeout(reloadLibrary, 1500);
+    return r;
+  });
+  changing = next.catch(() => {});
+  return next;
+}
+
+// Keep a result as a note. Asking again for the same thing replaces the last one.
+const keepResult = (bookId, fields) =>
+  changeBook(bookId, (b) => {
+    return putNote(b, makeNote(fields));
+  });
+
+// What was asked for is already there: say so, with a way to see it.
+function alreadyThere(note, message = t(`dup.${note.kind}`, { page: note.page })) {
+  toast(message, "info", note.kind === "highlight" ? {} : { action: { label: t("dup.show"), run: () => openOnPage(note.id) } });
+  return note;
+}
+
 // ---------- Explain ----------
-export async function runExplain(quote, page = viewer.currentPage, rects = []) {
-  if (!needAi("chat", () => runExplain(quote, page, rects))) return;
+// again: make a new one even if this passage or page was already explained.
+export async function runExplain(quote, page = viewer.currentPage, rects = [], { again = false } = {}) {
+  const book = S().book;
   quote = quote || "";
-  app.set({ explain: { quote, loading: true, page, rects, n: Date.now() } });
+  const { level, targetLang } = prefs();
+  const old = !again && findSame(book.notes, { kind: "explanation", page, quote, rects, lang: targetLang, level });
+  if (old) {
+    app.set({ explain: { quote, page, rects, n: Date.now(), text: old.note, lang: old.lang, id: old.id } });
+    alreadyThere(old);
+    return old.note;
+  }
+  const retry = () => runExplain(quote, page, rects, { again });
+  if (!needAi("chat", retry)) return;
+  const n = Date.now();
+  const show = (x) => S().book?.id === book.id && S().explain?.n === n && app.set({ explain: { quote, page, rects, n, ...x } });
+  app.set({ explain: { quote, loading: true, page, rects, n } });
   try {
     const pageText = await viewer.getPageText(page);
-    const text = await ai.chat(explainMessages({ text: quote || pageText, context: quote ? pageText : "", level: prefs().level, lang: prefs().targetLang, bookTitle: title() }));
-    app.set({ explain: { quote, text, page, rects, n: Date.now() } });
+    if (!quote && !pageText.trim()) throw new Error(t("listen.noText"));
+    const text = await ai.chat(explainMessages({ text: quote || pageText, context: quote ? pageText : "", level, lang: targetLang, bookTitle: book.title }));
+    const lang = targetLang || detectLanguage(text) || "";
+    const note = await keepResult(book.id, { page, quote, note: text, kind: "explanation", lang, level, rects });
+    show({ text, lang, id: note.id });
     return text;
   } catch (e) {
-    app.set({ explain: { quote, error: e.message, page, n: Date.now() } });
+    if (S().book?.id === book.id) show({ error: e.message, ...offerModel("chat", e, retry) });
     throw e;
   }
 }
 
 // ---------- Translate ----------
-export async function runTranslate(text, page = viewer.currentPage, rects = []) {
-  const { sourceLang: source, targetLang: target } = prefs();
+// Translate needs a language. Until one is chosen it asks, once, for every book.
+export async function chooseLanguage() {
+  if (prefs().targetLang) return prefs().targetLang;
+  const own = [currentLocale(), ...(navigator.languages || [])].map((l) => LANGUAGES.find(([c]) => c.split("-")[0] === l.split("-")[0])?.[0]).filter(Boolean);
+  const answer = await ask({
+    title: t("lang.askTitle"),
+    message: t("lang.askHint"),
+    select: { label: t("reading.target"), options: LANGUAGES.map(([c]) => [c, displayLang(c)]), value: own.find((c) => c !== "en-IN") || own[0] || "hi-IN" },
+    ok: t("sel.translate"),
+  });
+  if (!answer) return null;
+  setPref("targetLang", answer.select);
+  return answer.select;
+}
+
+export async function runTranslate(text, page = viewer.currentPage, rects = [], { again = false } = {}) {
+  const book = S().book;
+  const target = await chooseLanguage();
+  if (!target || S().book?.id !== book.id) return;
   const quote = text || "";
-  if (!text) {
-    const cached = S().book.translations.find((x) => x.page === page && x.lang === target);
+  if (!text && !again) {
+    const cached = book.translations.find((x) => x.page === page && x.lang === target);
     if (cached) {
-      app.set({ translation: { ...cached, quote: "", cached: true, n: Date.now() } });
+      app.set({ translation: { ...cached, id: asNote.tr(cached).id, quote: "", cached: true, n: Date.now() } });
+      alreadyThere(asNote.tr(cached));
       return cached.text;
     }
   }
-  if (!needAi("translate", () => runTranslate(text, page, rects))) return;
-  app.set({ translation: { quote, loading: true, page, lang: target, rects, n: Date.now() } });
+  const old = text && !again && findSame(book.notes, { kind: "translation", page, quote, rects, lang: target });
+  if (old) {
+    app.set({ translation: { quote, page, rects, lang: target, text: old.note, id: old.id, n: Date.now() } });
+    alreadyThere(old);
+    return old.note;
+  }
+  const retry = () => runTranslate(text, page, rects, { again });
+  if (!needAi("translate", retry)) return;
+  const n = Date.now();
+  const show = (x) => S().book?.id === book.id && S().translation?.n === n && app.set({ translation: { quote, page, lang: target, rects, n, ...x } });
+  app.set({ translation: { quote, loading: true, page, lang: target, rects, n } });
   try {
     const input = text || (await viewer.getPageText(page));
-    const out = await ai.translate(input, { source, target });
+    if (!input.trim()) throw new Error(t("listen.noText"));
+    if (detectLanguage(input) === target) throw new Error(t("translate.same", { lang: displayLang(target) }));
+    const out = await ai.translate(input, { source: prefs().sourceLang, target });
     const createdAt = new Date().toISOString();
-    app.set({ translation: { text: out, page, quote, lang: target, rects, createdAt, n: Date.now() } });
-    if (!text) {
-      const b = S().book;
-      b.translations = b.translations.filter((x) => !(x.page === page && x.lang === target));
-      b.translations.push({ page, lang: target, text: out, createdAt });
-      persistSoon();
-      bump();
+    let id;
+    if (text) {
+      // Shown over the passage: it was just asked for, whatever the setting says.
+      const note = await keepResult(book.id, { page, quote, note: out, kind: "translation", lang: target, rects, overlay: true, show: rects.length && prefs().pageText === "original" ? "changed" : undefined });
+      id = note.id;
+    } else {
+      const tr = { page, lang: target, text: out, createdAt };
+      await changeBook(book.id, (b) => (b.translations = [...b.translations.filter((x) => !(x.page === page && x.lang === target)), tr]));
+      id = asNote.tr(tr).id;
     }
+    show({ text: out, createdAt, id });
     return out;
   } catch (e) {
-    app.set({ translation: { quote, error: e.message, page, lang: target, n: Date.now() } });
+    if (S().book?.id === book.id) show({ error: e.message, ...offerModel("translate", e, retry) });
     throw e;
   }
 }
 
 // ---------- Listen ----------
 let speaking = null;
+let listenRun = 0;
 export function stopListening() {
   const p = speaking;
   speaking = null;
+  listenRun++;
   p?.stop();
   if (S().listening) app.set({ listenStatus: t("listen.stopped") });
   app.set({ listening: false });
 }
 
-export async function runListen(text, { continuePages = prefs().autoContinue, lang = prefs().targetLang, page = viewer.currentPage } = {}) {
-  const source0 = prefs().sourceLang === "auto" ? "en-IN" : prefs().sourceLang;
-  const translates = text == null && lang !== source0 && !S().book?.translations.some((x) => x.page === page && x.lang === lang);
-  if (!needAi(translates ? ["tts", "translate"] : "tts", () => runListen(text, { continuePages, lang, page }))) return;
+// text: something to say as it is (in `lang`, or found from it). Without it, the
+// page is read: in its own language, or translated first when another is chosen.
+export async function runListen(text, { continuePages = prefs().autoContinue, lang, page = viewer.currentPage } = {}) {
+  const retry = () => runListen(text, { continuePages, lang, page });
+  if (!needAi("tts", retry)) return;
   stopListening();
+  const run = listenRun;
+  const on = () => run === listenRun;
   showTab("listen");
-  app.set({ listening: true, listenError: "", listenParts: [], listenIndex: -1 });
+  app.set({ listening: true, listenError: "", listenFix: null, listenParts: [], listenIndex: -1 });
+  let capability = "tts";
   try {
     let speakText = text ?? (await viewer.getPageText(page));
-    const source = prefs().sourceLang === "auto" ? "en-IN" : prefs().sourceLang;
-    if (text == null && lang !== source) {
-      const cached = S().book.translations.find((x) => x.page === page && x.lang === lang);
-      app.set({ listenStatus: t("listen.translating", { page, lang: displayLang(lang) }) });
-      speakText = cached?.text || (await ai.translate(speakText, { source: prefs().sourceLang, target: lang }));
-    }
+    if (!on()) return;
     if (!speakText.trim()) throw new Error(t("listen.noText"));
-    app.set({ listenStatus: t("listen.preparing", { lang: displayLang(lang) }) });
+    const own = detectLanguage(speakText);
+    let say = lang || own;
+    if (text == null) {
+      const source = prefs().sourceLang === "auto" ? own : prefs().sourceLang;
+      const target = prefs().targetLang;
+      say = target || source;
+      if (target && target !== source) {
+        const cached = S().book.translations.find((x) => x.page === page && x.lang === target);
+        if (!cached && !needAi("translate", retry)) return app.set({ listening: false, listenStatus: "" });
+        app.set({ listenStatus: t("listen.translating", { page, lang: displayLang(target) }) });
+        capability = "translate";
+        speakText = cached?.text || (await ai.translate(speakText, { source, target }));
+        capability = "tts";
+        if (!on()) return;
+      }
+    }
+    say ||= "en-IN";
+    app.set({ listenStatus: t("listen.preparing", { lang: displayLang(say) }) });
     const p = ai.speak(speakText, {
-      lang,
+      lang: say,
       onProgress: (i, n) =>
-        app.set({ listenIndex: i - 1, listenStatus: text == null ? t("listen.readingPage", { page, i, n }) : t("listen.readingSel", { i, n }) }),
+        on() && app.set({ listenIndex: i - 1, listenStatus: text == null ? t("listen.readingPage", { page, i, n }) : t("listen.readingSel", { i, n }) }),
     });
     speaking = p;
     app.set({ listenParts: p.parts });
@@ -460,10 +615,10 @@ export async function runListen(text, { continuePages = prefs().autoContinue, la
     app.set({ listening: false, listenStatus: t("listen.done") });
     if (continuePages && text == null && page < viewer.numPages) {
       viewer.goTo(page + 1);
-      runListen(null, { continuePages, lang, page: page + 1 });
+      runListen(null, { continuePages, page: page + 1 });
     }
   } catch (e) {
-    app.set({ listening: false, listenError: e.message });
+    if (on()) app.set({ listening: false, listenError: e.message, listenFix: offerModel(capability, e, retry).fix || null });
   }
 }
 
@@ -492,7 +647,8 @@ async function bookSources(message, page, opts = {}) {
 
 export async function talkToBook(message, { lang = prefs().targetLang } = {}) {
   const m = message.trim();
-  if (!m || !S().book) return;
+  const book = S().book;
+  if (!m || !book) return;
   const history = S()
     .talk.filter((x) => !x.pending && !x.error && x.text)
     .slice(-8)
@@ -504,11 +660,12 @@ export async function talkToBook(message, { lang = prefs().targetLang } = {}) {
     const { sources } = await bookSources(m, page, { limit: 5, budget: 7000 });
     const passages = sources.map((x) => `[${x.type === "note" ? `Reader's ${x.kind || "note"} on page ${x.page}` : `Page ${x.page}`}]\n${x.text}`).join("\n\n");
     const text = stripThinkingTags(await ai.chat(talkMessages({ message: m, passages, knowledge: "", history, lang, bookTitle: title(), page, numPages: viewer.numPages })));
+    if (S().book?.id !== book.id) return text;
     replace({ role: "book", text, page, question: m, lang, at: Date.now(), sources: sources.map(({ text, ...x }) => x) });
     keepChats();
     return text;
   } catch (e) {
-    replace({ role: "book", error: e.message });
+    if (S().book?.id === book.id) replace({ role: "book", error: e.message, ...offerModel("chat", e, () => (app.set((s) => ({ talk: s.talk.slice(0, -2) })), talkToBook(message, { lang }))) });
     throw e;
   }
 }
@@ -518,7 +675,8 @@ export const openTalk = () => app.set({ talkOpen: true, toolbar: null });
 
 export async function askQuestion(question) {
   const q = question.trim();
-  if (!q || !S().book) return;
+  const book = S().book;
+  if (!q || !book) return;
   if (!needAi("chat", () => askQuestion(question))) return;
   const history = S().chat.filter((m) => !m.pending && !m.error).slice(-6).map(({ role, content }) => ({ role, content }));
   app.set((s) => ({ chat: [...s.chat, { role: "user", content: q }, { role: "assistant", pending: true }] }));
@@ -526,12 +684,17 @@ export async function askQuestion(question) {
   try {
     const page = viewer.currentPage;
     const { context, sources } = await bookSources(q, page);
-    const answer = await ai.chat(askMessages({ question: q, context, history, lang: prefs().targetLang, bookTitle: title(), page }));
+    const answer = await ai.chat(askMessages({ question: q, context, history, lang: prefs().targetLang, level: prefs().level, bookTitle: title(), page }));
+    if (S().book?.id !== book.id) return answer; // another book was opened: this one's chat isn't on screen
     replace({ role: "assistant", content: answer, question: q, page, sources: sources.map(({ text, ...x }) => x) });
     keepChats();
     return answer;
   } catch (e) {
-    replace({ role: "assistant", error: e.message });
+    if (S().book?.id === book.id) {
+      // Asked again with another model: the question takes the place of this one.
+      const retry = () => (app.set((s) => ({ chat: s.chat.slice(0, -2) })), askQuestion(question));
+      replace({ role: "assistant", error: e.message, ...offerModel("chat", e, retry) });
+    }
     throw e;
   }
 }
@@ -547,40 +710,93 @@ export async function openSource(src) {
   if (src.type === "note") showTab("knowledge");
 }
 
-let libChatLoaded = false;
-export async function loadLibraryChat() {
-  if (libChatLoaded) return;
-  libChatLoaded = true;
-  const kept = await local.getMeta("library-chat").catch(() => null);
-  if (Array.isArray(kept) && !S().libChat.length) app.set({ libChat: kept });
+// Conversations with the library: kept on this device, newest first. Each has
+// its own answer language and level, which can be changed at any point.
+const LIB_CHATS = "library-chats";
+let libChatLoaded = null;
+export const loadLibraryChats = () =>
+  (libChatLoaded ??= (async () => {
+    let list = await local.getMeta(LIB_CHATS).catch(() => null);
+    if (!Array.isArray(list)) {
+      // Before there were several: the one conversation there was.
+      const old = await local.getMeta("library-chat").catch(() => null);
+      list = Array.isArray(old) && old.length ? [{ id: crypto.randomUUID(), title: chatTitle(old[0].content), lang: prefs().targetLang, at: Date.now(), messages: old }] : [];
+    }
+    app.set((s) => ({ libChats: [...s.libChats, ...list], libChatId: s.libChatId || list[0]?.id || null }));
+  })());
+const chatTitle = (text) => (text.length > 60 ? `${text.slice(0, 58).trim()}…` : text);
+const keepLibraryChats = () => {
+  const list = S().libChats.map((c) => ({ ...c, messages: c.messages.filter((m) => !m.pending && !m.error).slice(-60) })).filter((c) => c.messages.length);
+  return local.putMeta(LIB_CHATS, list.slice(0, 100), { quiet: true }).catch(() => {});
+};
+const patchChat = (id, fn) => app.set((s) => ({ libChats: s.libChats.map((c) => (c.id === id ? { ...c, ...fn(c) } : c)) }));
+export const libraryChat = (s = S()) => s.libChats.find((c) => c.id === s.libChatId) || null;
+export const libraryChatLang = (s = S()) => libraryChat(s)?.lang ?? s.libChatLang ?? prefs().targetLang;
+
+export const libraryChatLevel = (s = S()) => libraryChat(s)?.level ?? s.libChatLevel ?? prefs().level;
+
+export const newLibraryChat = () => app.set({ libChatId: null, libChatLang: libraryChatLang(), libChatLevel: libraryChatLevel() });
+export const openLibraryChat = (id) => app.set({ libChatId: id });
+export function setLibraryChatLang(lang) {
+  const c = libraryChat();
+  if (!c) return app.set({ libChatLang: lang });
+  patchChat(c.id, () => ({ lang }));
+  keepLibraryChats();
 }
-const keepLibraryChat = () => local.putMeta("library-chat", S().libChat.filter((m) => !m.pending && !m.error).slice(-40), { quiet: true }).catch(() => {});
+export function setLibraryChatLevel(level) {
+  const c = libraryChat();
+  if (!c) return app.set({ libChatLevel: level });
+  patchChat(c.id, () => ({ level }));
+  keepLibraryChats();
+}
+export async function renameLibraryChat(id) {
+  const c = S().libChats.find((x) => x.id === id);
+  const title = c && (await ask({ title: t("hub.rename"), input: c.title, ok: t("common.ok") }));
+  if (!title) return;
+  patchChat(id, () => ({ title }));
+  keepLibraryChats();
+}
+export async function deleteLibraryChat(id) {
+  const c = S().libChats.find((x) => x.id === id);
+  if (!c || !(await confirmAsk({ title: t("hub.deleteQ"), message: c.title, ok: t("common.delete"), danger: true }))) return;
+  app.set((s) => {
+    const libChats = s.libChats.filter((x) => x.id !== id);
+    return { libChats, libChatId: s.libChatId === id ? libChats[0]?.id || null : s.libChatId };
+  });
+  keepLibraryChats();
+}
 
 export async function askLibrary(question) {
   const q = question.trim();
   if (!q) return;
   if (!needAi("chat", () => askLibrary(question))) return;
-  const history = S()
-    .libChat.filter((m) => !m.pending && !m.error)
+  await loadLibraryChats();
+  let chat = libraryChat();
+  if (!chat) {
+    chat = { id: crypto.randomUUID(), title: chatTitle(q), lang: libraryChatLang(), level: libraryChatLevel(), at: Date.now(), messages: [] };
+    app.set((s) => ({ libChats: [chat, ...s.libChats], libChatId: chat.id, libChatLang: null, libChatLevel: null }));
+  }
+  const { id, lang, level = prefs().level } = chat;
+  const history = chat.messages
+    .filter((m) => !m.pending && !m.error)
     .slice(-6)
     .map(({ role, content }) => ({ role, content }));
-  app.set((s) => ({ libChat: [...s.libChat, { role: "user", content: q }, { role: "assistant", pending: true }] }));
-  const replace = (msg) => app.set((s) => ({ libChat: [...s.libChat.slice(0, -1), msg] }));
+  // The latest conversation comes first in the list.
+  patchChat(id, (c) => ({ at: Date.now(), messages: [...c.messages, { role: "user", content: q }, { role: "assistant", pending: true }] }));
+  app.set((s) => ({ libChats: [...s.libChats].sort((a, b) => b.at - a.at) }));
+  const replace = (msg) => patchChat(id, (c) => ({ messages: [...c.messages.slice(0, -1), msg] }));
   try {
     await persistNow();
     const { context, sources, info } = await search.retrieve(q, { limit: 10, budget: 9000 });
-    const answer = await ai.chat(libraryMessages({ question: q, context, history, lang: prefs().targetLang, books: info.books }));
+    const answer = await ai.chat(libraryMessages({ question: q, context, history, lang, level, books: info.books }));
     replace({ role: "assistant", content: answer, question: q, sources: sources.map(({ text, ...x }) => x) });
-    keepLibraryChat();
+    keepLibraryChats();
     return answer;
   } catch (e) {
-    replace({ role: "assistant", error: e.message });
+    const retry = () => (patchChat(id, (c) => ({ messages: c.messages.slice(0, -2) })), app.set({ libChatId: id }), askLibrary(question));
+    replace({ role: "assistant", error: e.message, ...offerModel("chat", e, retry) });
     throw e;
   }
-}
-export function clearLibraryChat() {
-  app.set({ libChat: [] });
-  keepLibraryChat();
 }
 
 // Meaning search for some books: shows what it takes (requests, tokens, price
@@ -609,7 +825,7 @@ export async function indexForMeaning(ids) {
   try {
     for (const [i, b] of books.entries()) {
       if (ctl.signal.aborted || ests[i].missingFile) continue;
-      app.set({ indexing: { title: b.title, i: i + 1, n: books.length, done: 0, total: ests[i].passages, stop: () => ctl.abort() } });
+      app.set((s) => ({ indexing: { title: b.title, i: i + 1, n: books.length, done: 0, total: ests[i].passages, stop: () => ctl.abort(), hidden: s.indexing?.hidden } }));
       await search.indexMeaning(b, { signal: ctl.signal, onProgress: (d, total) => app.set((s) => ({ indexing: s.indexing && { ...s.indexing, done: d, total } })) });
       done++;
     }
@@ -625,11 +841,10 @@ export async function stopMeaning(id) {
   app.set({ searchRev: S().searchRev + 1 });
 }
 
-// ---------- Pages without text: Sarvam Document AI ----------
+// ---------- Pages without text ----------
 // Scanned pages, pages whose text is unreadable, and pages whose pictures or
 // tables have no text are found when a PDF is opened (once per book, in the
 // background). Nothing is sent until the reader agrees; see reader/docai.js.
-const sarvamConn = () => getSettings().connections.find((c) => c.type === "sarvam" && c.apiKey);
 const readMap = (sc) => Object.fromEntries((sc?.read || []).map((n) => [n, 1]));
 const setScan = (bookId, patch) => app.set((s) => ({ scan: s.scan?.bookId === bookId ? { ...s.scan, ...patch } : s.scan }));
 let checking = null;
@@ -662,9 +877,28 @@ export async function dismissScan() {
 }
 
 // ---------- reading pages that have no usable text ----------
-// Settings → Reading → "Pages without text": read them when a PDF is added
-// (default, on this device with Tesseract), or only when asked.
-const readOpts = () => ({ auto: true, engine: "device", lang: "auto", ...(prefs().pageRead || {}) });
+// Settings → Features chooses who reads them (this device by
+// default, Sarvam Document AI, or a model that sees); Settings → Reading, whether
+// that happens when a PDF is added or only when asked.
+const readOpts = () => ({ auto: true, lang: "auto", ...(prefs().pageRead || {}) });
+// For pages this device can't read well: the provider chosen, or else Sarvam.
+export function betterReader() {
+  const chosen = ai.pageReader();
+  return chosen.engine === "device" ? ai.pageReader({ engine: "sarvam" }) : chosen;
+}
+const jobReader = ({ engine, connection, model }) => ({ engine, connection, model });
+export const currentReader = () => {
+  const r = ai.pageReader();
+  return { ...jobReader(r), name: r.name };
+};
+// Can this reader run? If not, say what's missing and open the settings for it.
+function readerReady(reader) {
+  if (reader.ready) return true;
+  toast(readerMissing(reader), "info");
+  openSettings(reader.engine === "vision" && reader.connection ? "features" : "providers");
+  return false;
+}
+const readerMissing = (reader) => (reader.engine === "sarvam" ? t("read.jobNeedsKey") : t("read.jobNeedsSetup", { name: reader.name || "AI" }));
 const setReading = (id, v) =>
   app.set((s) => {
     const r = { ...s.reading };
@@ -678,9 +912,24 @@ const setReading = (id, v) =>
 const readLang = (check, list, chosen = readOpts().lang) => chosen || "auto";
 
 // Read `list` of a book with an engine; each page is kept as soon as it's back.
-async function runReading(book, list, { engine, lang, check, pdf, ctl, onBusy }) {
+// The language to tell a paid page reader. Sarvam takes pages for an Indian
+// language unless told, so with "Auto-detect" it is found on this device: from
+// the text already known of the book, else from how the pages look.
+async function scanLanguage(book, pdf, list, engine) {
+  if (prefs().sourceLang !== "auto" || engine !== "sarvam") return prefs().sourceLang;
+  const saved = Object.values((await docai.saved(book.id)).pages || {}).slice(0, 3);
+  const known = detectLanguage(saved.map((p) => p.text).join("\n"));
+  if (known) return known;
+  const { detectLang } = await import("../reader/ocr.js");
+  const code = await detectLang(pdf, list, "").catch(() => "");
+  return (code && LANGUAGES.map(([c]) => c).find((c) => ocrLangFor(c) === code)) || "auto";
+}
+
+async function runReading(book, list, { job, reader, lang, check, pdf, ctl, onBusy }) {
+  const { engine } = reader;
+  let name = reader.name;
   const busy = (done, dl) => {
-    setReading(book.id, { phase: "read", done, total: list.length, dl, engine, page: list[done] });
+    setReading(book.id, { phase: "read", done, total: list.length, dl, engine, name, page: list[done] });
     onBusy?.(done);
   };
   const kind = (n) => (check.figure.includes(n) ? "figure" : check.scan.includes(n) || check.garbled.includes(n) ? "scan" : "page");
@@ -694,7 +943,7 @@ async function runReading(book, list, { engine, lang, check, pdf, ctl, onBusy })
     for (const [n, p] of Object.entries(all)) {
       if (p.unclear) unclear[n] = p.conf || 0;
       else {
-        part[n] = Object.assign(p, { kind: kind(Number(n)), engine });
+        part[n] = Object.assign(p, { kind: kind(Number(n)), engine, job, ...(engine === "vision" ? { model: reader.model } : {}) });
         delete unclear[n];
       }
     }
@@ -712,13 +961,13 @@ async function runReading(book, list, { engine, lang, check, pdf, ctl, onBusy })
   };
   let failed = [];
   try {
-    if (engine === "sarvam") {
+    if (engine === "device") {
+      const { ocrPages } = await import("../reader/ocr.js");
+      await ocrPages(pdf, list, { engine: reader.model || "paddle", lang, hint: ocrLangFor(prefs().sourceLang), signal: ctl.signal, onProgress: busy, onPages, onEngine: (e) => (name = DEVICE_ENGINES[e === "tesseract" ? e : ""]) });
+    } else {
       const bytes = await local.getFile(book.id);
       if (!bytes) throw new Error(t("err.missingFile"));
-      ({ failed } = await docai.readPages(bytes, list, { conn: sarvamConn(), language: docai.parseLanguage(prefs().sourceLang), signal: ctl.signal, onProgress: busy, onPages }));
-    } else {
-      const { ocrPages } = await import("../reader/ocr.js");
-      await ocrPages(pdf, list, { lang, hint: ocrLangFor(prefs().sourceLang), signal: ctl.signal, onProgress: busy, onPages });
+      ({ failed } = await docai.readPages(reader, { bytes, pdf, pages: list, language: await scanLanguage(book, pdf, list, engine), signal: ctl.signal, onProgress: (done) => busy(done), onPages }));
     }
   } catch (e) {
     if (!(e.name === "AbortError" || ctl.signal.aborted)) throw e;
@@ -729,14 +978,14 @@ async function runReading(book, list, { engine, lang, check, pdf, ctl, onBusy })
 // When a PDF is added: a "Read pages" job checks its pages and reads the ones
 // without usable text in the background (Jobs panel). The book opens meanwhile.
 const openReadJob = (bookId) => S().jobs.find((j) => j.kind === "read" && j.bookId === bookId && ["queued", "running", "paused"].includes(j.status));
-export async function readInBackground(book, { pages, engine, lang, again } = {}) {
+export async function readInBackground(book, { pages, reader = ai.pageReader(), lang, again } = {}) {
   if ((book.format || "pdf") !== "pdf") return;
   const o = readOpts();
   if (!pages && !o.auto) return;
   const { createJob, resumeJob } = await import("./jobs.js");
   const old = openReadJob(book.id);
   if (old) return old.status === "paused" ? resumeJob(old.id) : old;
-  return createJob({ bookId: book.id, bookTitle: book.title, kind: "read", from: 1, to: book.pages || 1, opts: { engine: engine || o.engine, lang: lang || o.lang, pages, ...(again ? { again: true } : {}) } });
+  return createJob({ bookId: book.id, bookTitle: book.title, kind: "read", from: 1, to: book.pages || 1, opts: { ...jobReader(reader), name: reader.name, byDefault: JSON.stringify(jobReader(reader)) === JSON.stringify(jobReader(ai.pageReader())), lang: lang || o.lang, pages, ...(again ? { again: true } : {}) } });
 }
 
 // Run a "Read pages" job (called by jobs.js). Pages already read are skipped,
@@ -758,31 +1007,36 @@ export async function readJob(job, ctl, patch) {
     if (!check) {
       setReading(book.id, { total: pdf.numPages });
       check = await docai.checkPages(pdf, { OPS: PDF_OPS, signal: abort.signal, onProgress: (done) => setReading(book.id, { done }) });
-      if (!check) return halted(job, ctl, patch);
+      if (!check) return; // paused
       await docai.save(book.id, { check });
       setScan(book.id, { check });
     }
-    const engine = job.opts.engine === "sarvam" ? "sarvam" : "device";
-    if (engine === "sarvam" && !sarvamConn()) throw new Error(t("read.jobNeedsKey"));
-    // Pages with real text and a picture keep their own text on the device; Document AI also describes the picture.
-    const wanted = job.opts.pages || [...check.scan, ...check.garbled, ...(engine === "sarvam" ? check.figure : [])].sort((x, y) => x - y);
-    // Asked to read pages again with another engine: a page counts as read once that engine has read it.
-    const isRead = (n) => Boolean(saved.pages[n]) && (!job.opts.again || saved.pages[n].engine === engine);
+    const reader = ai.pageReader(jobReader(job.opts));
+    const { engine } = reader;
+    if (!reader.ready) throw new Error(readerMissing(reader));
+    // Pages with real text and a picture keep their own text on the device; the others also describe the picture.
+    const wanted = job.opts.pages || [...check.scan, ...check.garbled, ...(engine === "device" ? [] : check.figure)].sort((x, y) => x - y);
+    // Asked to read pages again with another engine: a page counts as read once this job has read it.
+    const isRead = (n) => {
+      const p = saved.pages[n];
+      return Boolean(p) && (!job.opts.again || p.job === job.id);
+    };
     // Pages this device couldn't read clearly aren't tried again on it.
     const list = wanted.filter((n) => !isRead(n) && !(engine === "device" && !job.opts.pages && saved.unclear?.[n] != null));
     const before = wanted.length - list.length;
     patch(job.id, { from: 1, to: pdf.numPages, total: Math.max(1, wanted.length), next: before, done: before });
     if (!list.length) return patch(job.id, { status: "done", finishedAt: Date.now(), next: wanted.length });
     const { got, failed } = await runReading(book, list, {
-      engine,
+      job: job.id,
+      reader,
       lang: readLang(check, list, job.opts.lang),
       check,
       pdf,
       ctl: abort,
       onBusy: (done) => patch(job.id, { next: before + done, done: before + done }),
     });
-    if (ctl.halt) return halted(job, ctl, patch);
-    patch(job.id, { status: "done", finishedAt: Date.now(), skipped: failed.length });
+    if (ctl.halt) return;
+    patch(job.id, { status: "done", finishedAt: Date.now(), next: wanted.length, done: wanted.length - failed.length, failed });
     if (got) toast(t(failed.length ? "read.bgPartly" : "read.bgDone", { title: book.title.replace(/\.pdf$/i, ""), n: got, failed: failed.length }), failed.length ? "info" : "success");
     const unclear = Object.keys((await docai.saved(book.id)).unclear || {}).length;
     if (engine === "device" && unclear) toast(t("read.unclearToast", { title: book.title.replace(/\.pdf$/i, ""), n: unclear }), "info");
@@ -791,7 +1045,6 @@ export async function readJob(job, ctl, patch) {
     setReading(book.id, null);
   }
 }
-const halted = (job, ctl, patch) => patch(job.id, { status: ctl.halt === "pause" ? "paused" : "cancelled" });
 
 // Read pages now (the reader bar, the zoom menu): the given ones, or every page that needs it.
 export async function readWithDocAi(pages) {
@@ -803,94 +1056,103 @@ export async function readWithDocAi(pages) {
   if (!list.length) return toast(t("docai.nothing"), "info");
   const check = sc.check || { scan: [], garbled: [], figure: [] };
   const count = (k) => list.filter((n) => check[k].includes(n)).length;
-  const conn = sarvamConn();
   const o = readOpts();
   const lang = readLang(check, list, o.lang);
-  const parts = [count("scan") && t("read.partScan", { n: count("scan") }), count("garbled") && t("read.partGarbled", { n: count("garbled") }), count("figure") && t("read.partFigure", { n: count("figure") })].filter(Boolean);
-  // Once the way to read has been chosen (here or in Settings), it isn't asked again.
-  if (o.chosen) {
-    if (o.engine === "sarvam" && !conn) {
-      toast(t("read.jobNeedsKey"), "info");
-      return openSettings("providers");
-    }
+  const start = async (reader, language) => {
+    if (!readerReady(reader)) return;
     if (pages) await forgetRead(book.id, pages);
-    await readInBackground(book, { pages: list, engine: o.engine, lang: o.engine === "device" ? lang : null });
-    return toast(t("read.started"), "info");
-  }
+    await readInBackground(book, { pages: list, reader, lang: reader.engine === "device" ? language : null });
+    toast(t("read.started"), "info");
+  };
+  // Once the way to read has been chosen (here or in Settings), it isn't asked again.
+  const current = ai.pageReader();
+  if (o.chosen || current.engine === "vision") return start(current, lang);
+  const sarvam = ai.pageReader({ engine: "sarvam" });
+  const parts = [count("scan") && t("read.partScan", { n: count("scan") }), count("garbled") && t("read.partGarbled", { n: count("garbled") }), count("figure") && t("read.partFigure", { n: count("figure") })].filter(Boolean);
   const answer = await ask({
     title: t("docai.title"),
     message: `${pages ? t("read.onePage", { page: pages.join(", ") }) : t("read.summary", { n: list.length, parts: parts.join(", ") })}\n\n${t("read.remember")}`,
-    choices: engineChoices(conn, list.length),
-    choice: o.engine === "sarvam" || (conn && count("figure") > list.length / 2) ? "sarvam" : "device",
-    select: { for: "device", label: t("read.lang"), options: [["auto", t("read.langAuto")], ...ocrLanguages(currentLocale())], value: lang },
+    choices: [
+      ...Object.entries(DEVICE_ENGINES).map(([m, name]) => ({ value: `device:${m}`, label: t("read.deviceWith", { name }), hint: t(`read.hint.${m || "paddle"}`) })),
+      { value: "sarvam", label: t("read.sarvam"), hint: sarvam.ready ? t("read.sarvamHint", { cost: readCost(list.length) }) : t("read.sarvamNoKey") },
+    ],
+    choice: current.engine === "sarvam" || (sarvam.ready && count("figure") > list.length / 2) ? "sarvam" : `device:${current.engine === "device" ? current.model : ""}`,
+    select: { for: (c) => c.startsWith("device"), label: t("read.lang"), options: [["auto", t("read.langAuto")], ...ocrLanguages(currentLocale())], value: lang },
     ok: t("docai.go", { n: list.length }),
   });
   if (!answer) return;
-  const engine = answer.choice;
+  const onDevice = answer.choice.startsWith("device");
+  // Without a key nothing is remembered: the reader is sent to add one, and asked again.
+  if (!onDevice && !readerReady(sarvam)) return;
   // Remember the choice (and a language picked by hand) for next time.
-  setPref("pageRead", { ...o, engine, chosen: true, ...(engine === "device" && answer.select ? { lang: answer.select } : {}) });
-  if (engine === "sarvam" && !conn) return openSettings("providers");
-  if (pages) await forgetRead(book.id, pages);
-  await readInBackground(book, { pages: list, engine, lang: engine === "device" ? answer.select || lang : null });
-  toast(t("read.started"), "info");
+  const s = getSettings();
+  saveSettings({
+    ...s,
+    routing: { ...s.routing, ocr: { connection: onDevice ? DEVICE : sarvam.connection, model: onDevice ? answer.choice.slice(7) : "" } },
+    reading: { ...s.reading, pageRead: { ...o, chosen: true, ...(onDevice && answer.select ? { lang: answer.select } : {}) } },
+  });
+  await start(ai.pageReader(), answer.select || lang);
 }
+// What Sarvam charges for n pages, in rupees.
+export const readCost = (n) => (n * DOC_PRICE_PER_PAGE).toFixed(2);
+// "Read with Sarvam · ₹0.50", or "Read with <provider>".
+export const readWithLabel = (reader, n) => (reader.engine === "sarvam" ? t("read.useSarvam", { cost: readCost(n) }) : t("read.with", { name: reader.name }));
 
-// Pages the device couldn't read clearly: read them with Sarvam Document AI
+// Pages the device couldn't read clearly: read them with the better reader
 // (asked for from the reader bar, so no dialog; the cost is on the button).
-export async function readUnclearWithSarvam() {
+export async function readUnclear() {
   const book = S().book;
   const sc = S().scan;
   if (!book || !sc?.unclear?.length) return;
   if (S().reading[book.id] || openReadJob(book.id)) return toast(t("docai.busy"), "info");
-  if (!sarvamConn()) {
-    toast(t("read.jobNeedsKey"), "info");
-    return openSettings("providers");
-  }
-  await readInBackground(book, { pages: [...sc.unclear].sort((a, b) => a - b), engine: "sarvam" });
+  const reader = betterReader();
+  if (!readerReady(reader)) return;
+  await readInBackground(book, { pages: [...sc.unclear].sort((a, b) => a - b), reader });
   toast(t("read.started"), "info");
 }
 
-// The badge on a read page: how to show it, and reading it again with Sarvam.
+// The badge on a page that was read: see its OCR text or the original, and OCR
+// it another way. The original's text can be selected and copied in both.
 function readPageMenu(n, anchor) {
-  const book = S().book;
-  if (!book || !viewer) return;
-  const unclear = S().scan?.unclear?.includes(n);
-  const view = viewer.pageViews[n] || "";
-  const pick = (v) => () => viewer.setPageView(n, v);
-  const items = unclear
-    ? [{ header: t("read.menuUnclear", { n }) }]
-    : [
-        { header: t("read.menuShow", { n }) },
-        { icon: view === "" ? "check" : "file", active: view === "", label: t("read.viewOriginal"), action: pick("") },
-        { icon: view === "select" ? "check" : "scan", active: view === "select", label: t("read.viewRead"), action: pick("select") },
-        { icon: view === "text" ? "check" : "eye", active: view === "text", label: t("read.viewText"), action: pick("text") },
-        { sep: true },
-      ];
-  items.push({ icon: "scan", label: t(unclear ? "read.pageSarvam" : "read.pageAgainSarvam", { cost: docai.PRICE_PER_PAGE.toFixed(2) }), action: () => readPageWithSarvam(n) });
-  openMenu(anchor, items);
+  if (!S().book || !viewer) return;
+  const unclear = S().scan?.unclear?.includes(n) && !S().scan.read.includes(n);
+  const shown = viewer.pageViews[n] === "text";
+  openMenu(anchor, [
+    ...(unclear ? [] : [{ icon: shown ? "file" : "eye", label: t(shown ? "read.showOriginal" : "read.showText"), action: () => viewer.setPageView(n, shown ? "" : "text") }]),
+    { icon: "scan", label: t("read.otherWay"), action: () => ocrPage(n) },
+  ]);
 }
 
-async function readPageWithSarvam(n) {
+// OCR one page with a method picked now. Nothing about it is remembered.
+export async function ocrPage(n) {
   const book = S().book;
   if (!book) return;
   if (S().reading[book.id] || openReadJob(book.id)) return toast(t("docai.busy"), "info");
-  if (!sarvamConn()) {
-    toast(t("read.jobNeedsKey"), "info");
-    return openSettings("providers");
-  }
-  viewer?.setPageView(n, "");
-  await readInBackground(book, { pages: [n], engine: "sarvam", again: true });
+  const last = (await docai.saved(book.id)).pages[n];
+  const used = !last ? null : last.engine === "device" ? `device:${last.by === "paddle" ? "" : "tesseract"}` : last.engine === "vision" ? "vision" : "sarvam";
+  const ways = [
+    ...Object.entries(DEVICE_ENGINES).map(([model, name]) => [`device:${model}`, ai.pageReader({ engine: "device", model }), t("read.deviceWith", { name }), t(`read.hint.${model || "paddle"}`)]),
+    ["sarvam", ai.pageReader({ engine: "sarvam" }), t("read.sarvam"), null],
+  ];
+  const chosen = ai.pageReader();
+  if (chosen.engine === "vision") ways.push(["vision", chosen, [chosen.name, chosen.model].filter(Boolean).join(" · "), t("feat.ocr.vision", { name: chosen.name })]);
+  ways[2][3] = ways[2][1].ready ? t("read.sarvamHint", { cost: readCost(1) }) : t("read.sarvamNoKey");
+  const answer = await ask({
+    title: t("read.pageTitle", { n }),
+    choices: ways.map(([value, , label, hint]) => ({ value, label: value === used ? `${label} · ${t("read.usedNow")}` : label, hint })),
+    choice: ways.map(([v]) => v).find((v) => v !== used),
+    select: { for: (c) => c.startsWith("device"), label: t("read.lang"), options: [["auto", t("read.langAuto")], ...ocrLanguages(currentLocale())], value: readOpts().lang },
+    ok: t("read.go"),
+  });
+  if (!answer) return;
+  const reader = ways.find(([v]) => v === answer.choice)[1];
+  if (!readerReady(reader)) return;
+  await readInBackground(book, { pages: [n], reader, lang: reader.engine === "device" ? answer.select : null, again: true });
   toast(t("read.started"), "info");
 }
 
 // Pages asked for by number are read even if they were read before.
 const forgetRead = async (bookId, pages) => docai.save(bookId, { pages: Object.fromEntries(Object.entries((await docai.saved(bookId)).pages).filter(([n]) => !pages.includes(Number(n)))) });
-
-// The two ways to read, as the dialog and Settings show them.
-export const engineChoices = (conn, n) => [
-  { value: "device", label: t("read.device"), hint: t("read.deviceHint") },
-  { value: "sarvam", label: t("read.sarvam"), hint: conn ? t(n ? "read.sarvamHint" : "read.sarvamHintAny", { cost: (n * docai.PRICE_PER_PAGE).toFixed(2) }) : t("read.sarvamNoKey") },
-];
 
 // Highlights made on a page before it was read hold the old font's nonsense:
 // take their words again from the text that was read under the same spot.
@@ -918,9 +1180,18 @@ function fixQuotes(part) {
 }
 
 // ---------- Knowledge ----------
+// Save a note, unless the same one is already there: then say so and keep that.
 export function addNote(fields) {
+  const book = S().book;
+  // A highlight inside a longer one adds nothing either.
+  const inside = (n) => {
+    if (fields.kind !== "highlight" || n.kind !== "highlight" || n.page !== fields.page || !n.rects?.length || !fields.rects?.length) return false;
+    return fields.rects.every((r) => n.rects.some((q) => r.x >= q.x - 0.006 && r.x + r.w <= q.x + q.w + 0.006 && r.y >= q.y - 0.006 && r.y + r.h <= q.y + q.h + 0.006));
+  };
+  const old = findCopy(book.notes, fields) || book.notes.find(inside);
+  if (old) return alreadyThere(old);
   const note = makeNote(fields);
-  S().book.notes.push(note);
+  book.notes.push(note);
   persistSoon();
   viewer.setHighlights(highlights());
   bump();
@@ -928,7 +1199,7 @@ export function addNote(fields) {
   return note;
 }
 export function updateNote(id, patch) {
-  const n = S().book.notes.find((x) => x.id === id);
+  const n = findTranslation(id) || S().book.notes.find((x) => x.id === id);
   if (!n) return;
   Object.assign(n, patch);
   persistSoon();
@@ -945,8 +1216,12 @@ export function setAnnotationsOn(on) {
 
 // ---------- Rewrite ----------
 // Rewrites a selected passage and shows the result over it on the page.
-export async function runRewrite({ text, page, rects }, style, instruction = "") {
-  if (!needAi("chat", () => runRewrite({ text, page, rects }, style, instruction))) return;
+export async function runRewrite({ text, page, rects }, style, instruction = "", { again = false } = {}) {
+  const book = S().book;
+  const old = !again && findSame(book.notes, { kind: "rewrite", page, quote: text, rects, style: instruction || style });
+  if (old) return alreadyThere(old);
+  const retry = () => runRewrite({ text, page, rects }, style, instruction, { again });
+  if (!needAi("chat", retry)) return;
   const pending = { id: `pending-${Date.now()}`, page, rects, kind: "rewrite", overlay: true, pending: true, quote: text };
   if (!S().annotsOn) setAnnotationsOn(true);
   app.set((s) => ({ pendingNotes: [...s.pendingNotes, pending] }));
@@ -956,21 +1231,19 @@ export async function runRewrite({ text, page, rects }, style, instruction = "")
     viewer.setHighlights(highlights());
   };
   try {
-    const context = await viewer.getPageText(page).catch(() => "");
-    const out = (await ai.chat(rewriteMessages({ text, style, instruction, context, bookTitle: title() }))).trim();
+    const pageText = await viewer.getPageText(page).catch(() => "");
+    // Without a passage it is the whole page (made by a job).
+    const out = (await ai.chat(rewriteMessages({ text: text || pageText, style, instruction, context: text ? pageText : "", bookTitle: book.title }))).trim();
     done();
     const note = makeNote({ page, quote: text, note: out, kind: "rewrite", rects, overlay: true, style: instruction || style });
     // The reader just asked for it: show it, even if pages are set to show the original.
     if (prefs().pageText === "original") note.show = "changed";
-    S().book.notes.push(note);
-    persistSoon();
-    viewer.setHighlights(highlights());
-    bump();
+    await changeBook(book.id, (b) => putNote(b, note));
     toast(t("rw.done"), "success");
     return note;
   } catch (e) {
     done();
-    toast(e.message, "error");
+    if (!offerModel("chat", e, retry).fix) toast(e.message, "error");
     throw e;
   }
 }
@@ -985,58 +1258,84 @@ export function bookChanged() {
 
 export function deleteNote(id) {
   const b = S().book;
-  b.notes = b.notes.filter((n) => n.id !== id);
+  const tr = findTranslation(id);
+  if (tr) b.translations = b.translations.filter((x) => x !== tr);
+  else b.notes = b.notes.filter((n) => n.id !== id);
+  if (S().explain?.id === id) app.set({ explain: null });
+  if (S().translation?.id === id) app.set({ translation: null });
   persistSoon();
   viewer.setHighlights(highlights());
   bump();
 }
 
 export async function summarize(from, to) {
+  const book = S().book;
   from = Math.max(1, from);
   to = Math.min(viewer.numPages, Math.max(from, to));
+  const quote = from === to ? "" : t("kb.pagesRange", { from, to });
+  const old = findSame(book.notes, { kind: "summary", page: from, quote, lang: prefs().targetLang });
+  if (old) return alreadyThere(old).note;
+  if (!needAi("chat", () => summarize(from, to))) return;
   const text = await viewer.getRangeText(from, to);
-  const out = await ai.chat(summaryMessages({ text, lang: prefs().targetLang, bookTitle: title(), from, to }));
-  addNote({ page: from, note: out, kind: "summary", lang: prefs().targetLang, quote: from === to ? "" : t("kb.pagesRange", { from, to }) });
-  return out;
-}
-
-// ---------- Story ----------
-export async function runStory(text, from, to) {
-  if (!needAi("chat", () => runStory(text, from, to))) return;
-  app.set({ storyStatus: "writing", story: null });
+  if (!text.trim()) throw new Error(t("listen.noText"));
   try {
-    const source = text || (await viewer.getRangeText(from, to));
-    const style = STORY_STYLES[S().storyStyle][2];
-    const raw = await ai.chat(storyMessages({ text: source, lang: prefs().targetLang, style, panels: S().storyPanels, bookTitle: title() }), { json: true, maxTokens: 6000 });
-    const story = { ...parseJson(raw), from, to, style, lang: prefs().targetLang, createdAt: new Date().toISOString() };
-    if (!Array.isArray(story.panels) || !story.panels.length) throw new Error(t("story.badJson"));
-    S().book.stories.push(story);
-    persistSoon();
-    app.set({ story, storyStatus: null });
-    bump();
-    if (isConfigured("image")) illustrate(story);
-    return story;
+    const out = await ai.chat(summaryMessages({ text, lang: prefs().targetLang, bookTitle: book.title, from, to }));
+    await keepResult(book.id, { page: from, note: out, kind: "summary", lang: prefs().targetLang || detectLanguage(out) || "", quote });
+    toast(t("kb.saved", { page: from }), "success");
+    return out;
   } catch (e) {
-    app.set({ storyStatus: { error: e.message } });
+    if (offerModel("chat", e, () => summarize(from, to).catch(() => {})).fix) return;
     throw e;
   }
 }
 
-async function illustrate(story) {
+// ---------- Story ----------
+export async function runStory(text, from, to) {
+  const retry = () => runStory(text, from, to);
+  if (!needAi("chat", retry)) return;
+  const book = S().book;
+  const here = () => S().book?.id === book.id;
+  const panels = S().storyPanels;
+  app.set({ storyStatus: "writing", storyProgress: { done: 0, total: panels }, story: null });
+  try {
+    const source = text || (await viewer.getRangeText(from, to));
+    if (!source.trim()) throw new Error(t("listen.noText"));
+    const style = STORY_STYLES[S().storyStyle][2];
+    const lang = prefs().targetLang;
+    const made = await writeStory((m, o) => ai.chat(m, o), { text: source, lang, style, panels, bookTitle: book.title, onProgress: (done, total) => here() && app.set({ storyProgress: { done, total } }), stopped: () => !here() });
+    if (!made.panels.length) return;
+    const story = { ...made, from, to, style, lang: lang || detectLanguage(made.panels.map((p) => p.narration).join(" ")) || "", createdAt: new Date().toISOString() };
+    await changeBook(book.id, (b) => b.stories.push(story));
+    if (!here()) return story;
+    app.set({ story, storyStatus: null });
+    if (isConfigured("image")) illustrate(book.id, story);
+    return story;
+  } catch (e) {
+    if (here()) app.set({ storyStatus: { error: e.message, ...offerModel("chat", e, retry) } });
+    throw e;
+  }
+}
+
+// Draw the pictures a story doesn't have yet.
+export async function illustrate(bookId, story) {
   for (const p of story.panels) {
     if (p.image) continue;
     p.loading = true;
     bump();
     try {
       p.image = await ai.image(`${p.image_prompt}. Style: ${story.style}. No text in the image.`);
-      persistSoon();
     } catch (e) {
-      toast(e.message, "error");
-      break;
-    } finally {
       delete p.loading;
       bump();
+      if (!offerModel("image", e, () => illustrate(bookId, story)).fix) toast(e.message, "error");
+      return;
     }
+    delete p.loading;
+    // The stored story is this same object while its book is open, else a copy.
+    await changeBook(bookId, (b) => {
+      const kept = b.stories.find((x) => x.createdAt === story.createdAt);
+      if (kept && kept !== story) kept.panels = structuredClone(story.panels);
+    }).catch(() => {});
   }
 }
 
@@ -1107,6 +1406,7 @@ export async function clearAll() {
 import { langName } from "../config.js";
 import { currentLocale } from "../i18n/index.js";
 export function displayLang(code) {
+  if (!code) return t("lang.same");
   if (code === "auto") return t("lang.auto");
   try {
     const base = code.split("-")[0];

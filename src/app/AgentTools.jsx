@@ -7,6 +7,7 @@
 import { useWebMCP } from "use-webmcp-tool";
 import { LANGUAGES, getSettings } from "../config.js";
 import { LEVELS } from "../features/prompts.js";
+import { MAX_PANELS, panelCount } from "../features/story.js";
 import { local } from "../storage/local.js";
 import { app, useStore } from "./store.js";
 import * as A from "./actions.js";
@@ -79,7 +80,7 @@ function LibraryTools() {
     name: "set_reading_preferences",
     description: "Changes the language and reading level used for explanations, translations and read-aloud.",
     inputSchema: obj({
-      targetLang: { type: "string", enum: LANG_CODES, description: "Language to explain, translate and read aloud in." },
+      targetLang: { type: "string", enum: LANG_CODES, description: "Language to explain, translate and read aloud in. Until it is set, answers are in the language of the text." },
       level: { type: "string", enum: Object.keys(LEVELS), description: "How simply to explain." },
     }),
     execute({ targetLang, level } = {}) {
@@ -149,7 +150,7 @@ function BookTools({ open }) {
     name: "translate_text",
     description: "Translates a passage, or the whole current page, into the user's reading language and shows it in the Translate panel. Page translations are saved.",
     enabled: open,
-    inputSchema: obj({ text: { type: "string", description: "Passage to translate; the current page if left out." }, targetLang: { type: "string", enum: LANG_CODES, description: "Language to translate into; the reading language if left out." } }),
+    inputSchema: obj({ text: { type: "string", description: "Passage to translate; the current page if left out." }, targetLang: { type: "string", enum: LANG_CODES, description: "Language to translate into; the reading language if left out (the user is asked if none is set)." } }),
     async execute({ text, targetLang } = {}) {
       if (targetLang) {
         if (!LANG_CODES.includes(targetLang)) return err("Unsupported language.", { languages: LANG_CODES });
@@ -270,7 +271,7 @@ function BookTools({ open }) {
     inputSchema: obj({
       from: { type: "integer", minimum: 1, description: "First page." },
       to: { type: "integer", minimum: 1, description: "Last page." },
-      panels: { type: "integer", enum: [3, 4, 6], default: 4, description: "Number of story panels." },
+      panels: { type: "integer", minimum: 1, maximum: MAX_PANELS, default: 4, description: "Number of story panels." },
       style: { type: "string", enum: A.STORY_STYLES.map((s) => s[1].split(".").pop()), default: "comic", description: "Visual style." },
     }, ["from"]),
     async execute({ from, to, panels = 4, style = "comic" }) {
@@ -278,9 +279,10 @@ function BookTools({ open }) {
       const b = Number(to) || a;
       if (!pageOk(a) || !pageOk(b) || b < a) return err(`Pages must be between 1 and ${A.viewer.numPages}.`);
       const i = A.STORY_STYLES.findIndex((s) => s[1].endsWith(`.${style}`));
-      app.set({ storyPanels: [3, 4, 6].includes(Number(panels)) ? Number(panels) : 4, storyStyle: Math.max(0, i) });
+      app.set({ storyPanels: panelCount(panels), storyStyle: Math.max(0, i) });
       A.showTab("story");
       const s = await A.runStory(null, a, b);
+      if (!s) return err("No story was made.");
       return { title: s.title, panels: s.panels.map((p) => ({ caption: p.caption, narration: p.narration })) };
     },
   });

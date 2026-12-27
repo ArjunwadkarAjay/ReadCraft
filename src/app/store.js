@@ -40,6 +40,7 @@ export const app = createStore({
   pendingNotes: [], // rewrites being written: shown on the page, not saved yet
   draw: null, // { tool: "pen"|"marker"|"text"|"eraser", color, width, size } while drawing on pages
   canUndo: false,
+  pickModel: null, // { capability, error?, retry? } the "Choose another model" dialog
   connectAi: null, // { capability, retry? } the "Connect AI" dialog
   scan: null,
   reading: {}, // bookId → { phase, done, total, dl, engine, stop }: pages being read in the background // { bookId, check, read: [pages], dismissed, busy } pages without text (Document AI)
@@ -49,7 +50,10 @@ export const app = createStore({
   chat: [], // [{ role, content, pending?, error? }]
   talk: [], // talk to the book: [{ role: "user"|"book", text, pending?, error?, page? }]
   talkOpen: false,
-  libChat: [], // ask the whole library: [{ role, content, sources?, pending?, error? }]
+  libChats: [], // conversations with the whole library: [{ id, title, lang, level, at, messages: [{ role, content, sources?, pending?, error? }] }]
+  libChatId: null, // the one shown; null: a new one
+  libChatLevel: null, // the same for how simply to explain
+  libChatLang: null, // language picked for a new conversation, before its first question
   indexing: null, // meaning search being built: { title, i, n, done, total, download?, stop }
   searchRev: 0,
   hubTab: null, // "search" | "ask": the library's knowledge hub
@@ -60,11 +64,13 @@ export const app = createStore({
   listening: false,
   listenStatus: "",
   listenError: "",
+  listenFix: null, // { capability, retry } when another model could fix it
   listenParts: [],
   listenIndex: -1,
   kbFilter: "all",
   storyPanels: 4,
   storyStyle: 0,
+  storyProgress: null, // { done, total } panels while a story is written
   storyStatus: null, // null | "writing" | { error }
   story: null, // story shown in the player
   addOpen: false,
@@ -85,10 +91,11 @@ export const useUi = (selector) => useSyncExternalStore(ui.subscribe, () => sele
 
 let toastId = 0;
 // sticky: stays until dismissToast(id), for work in progress.
-export function toast(message, kind = "info", { sticky = false } = {}) {
+export function toast(message, kind = "info", { sticky = false, action } = {}) {
+  // action: { label, run } shows a button in it
   const id = ++toastId;
-  ui.set((s) => ({ toasts: [...s.toasts, { id, message, kind }] }));
-  if (!sticky) setTimeout(() => dismissToast(id), kind === "error" ? 7000 : 3200);
+  ui.set((s) => ({ toasts: [...s.toasts, { id, message, kind, action }] }));
+  if (!sticky) setTimeout(() => dismissToast(id), action ? 12000 : kind === "error" ? 7000 : 3200);
   return id;
 }
 export function dismissToast(id) {

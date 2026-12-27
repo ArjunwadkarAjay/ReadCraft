@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n/index.js";
 import { getSettings } from "../config.js";
+import { LEVELS } from "../features/prompts.js";
 import { DEFAULT_MODELS, embedder } from "../search/embed.js";
 import { meaningStatus } from "../search/index.js";
 import * as A from "./actions.js";
-import { app, useStore } from "./store.js";
-import { Btn, Empty, ErrorBox, Icon, IconBtn, Markdown } from "./ui.jsx";
+import { app, openMenu, useStore } from "./store.js";
+import { Btn, Empty, ErrorBox, Icon, IconBtn, LangOptions, Markdown } from "./ui.jsx";
 import { useSettings } from "./hooks.js";
 
 const quiet = (p) => p?.catch?.(() => {});
@@ -153,7 +154,7 @@ export function MeaningNote({ bookIds, compact = false }) {
 // Progress while books are made searchable by meaning (shown over any view).
 export function IndexingBar() {
   const x = useStore((s) => s.indexing);
-  if (!x) return null;
+  if (!x || x.hidden) return null;
   const pct = x.total ? Math.round((x.done / x.total) * 100) : 0;
   return (
     <div className="indexing-bar" id="indexing-bar" role="status">
@@ -162,143 +163,186 @@ export function IndexingBar() {
         <strong>{t("srch.indexing", { title: x.title, i: x.i, n: x.n })}</strong>
         <progress max="100" value={pct} />
       </div>
-      <IconBtn className="xs" icon="x" size={15} tip={t("srch.stop")} onClick={x.stop} />
+      <IconBtn className="xs" icon="stop" size={15} tip={t("srch.stop")} onClick={x.stop} />
+      <IconBtn className="xs" id="indexing-hide" icon="x" size={15} tip={t("read.minimize")} onClick={() => app.set((s) => ({ indexing: s.indexing && { ...s.indexing, hidden: true } }))} />
     </div>
   );
 }
 
-// The library's knowledge hub: search every book and note, or ask about them.
-export function KnowledgeHub({ initialQuery = "" }) {
-  const [tab, setTab] = useState(() => app.get().hubTab || "search");
-  const [query, setQuery] = useState(initialQuery);
-  const [types, setTypes] = useState("all");
-  const state = useSearch(query, { types: types === "all" ? ["page", "note"] : [types], limit: 30 });
-  useEffect(() => {
-    quiet(A.loadLibraryChat());
-  }, []);
-  const hubTab = useStore((s) => s.hubTab);
-  useEffect(() => {
-    if (hubTab) setTab(hubTab);
-  }, [hubTab]);
-  const pick = (x) => (setTab(x), app.set({ hubTab: x }));
+// The knowledge page's two ways in, shown in its header: search every book and
+// note, or ask about them.
+const hubTabOf = (s) => s.hubTab || "ask";
+export function HubTabs() {
+  const tab = useStore(hubTabOf);
   return (
-    <section className="hub" id="knowledge-hub" aria-labelledby="hub-title">
-      <header className="hub-head">
-        <div>
-          <h2 id="hub-title">{t("hub.title")}</h2>
-          <p className="field-hint">{t("hub.sub")}</p>
-        </div>
-        <div className="seg sm" role="tablist" id="hub-tabs">
-          <button role="tab" aria-selected={tab === "search"} className={tab === "search" ? "active" : ""} data-hub="search" onClick={() => pick("search")}>
-            <Icon name="search" size={16} />
-            <span>{t("hub.search")}</span>
-          </button>
-          <button role="tab" aria-selected={tab === "ask"} className={tab === "ask" ? "active" : ""} data-hub="ask" onClick={() => pick("ask")}>
-            <Icon name="chat" size={16} />
-            <span>{t("hub.ask")}</span>
-          </button>
-        </div>
-      </header>
-      {tab === "search" ? (
-        <div className="hub-body">
-          <label className="search big">
-            <Icon name="search" size={18} />
-            <input id="hub-search" type="search" autoComplete="off" placeholder={t("hub.searchPh")} aria-label={t("hub.searchPh")} value={query} onChange={(e) => setQuery(e.target.value)} />
-          </label>
-          <div className="chips" id="hub-types">
-            {[
-              ["all", "srch.all"],
-              ["page", "srch.bookText"],
-              ["note", "srch.notes"],
-            ].map(([k, l]) => (
-              <button key={k} className={`chip${types === k ? " active" : ""}`} data-type={k} onClick={() => setTypes(k)}>
-                {t(l)}
-              </button>
-            ))}
-          </div>
-          <MeaningNote />
-          {state.info?.unread > 0 && <p className="field-hint">{t("srch.unread", { n: state.info.unread })}</p>}
-          <HitList state={state} />
-        </div>
-      ) : (
-        <LibraryChat />
-      )}
+    <div className="seg sm hub-tabs" role="tablist" id="hub-tabs">
+      {[
+        ["ask", "chat", "hub.ask"],
+        ["search", "search", "hub.search"],
+      ].map(([id, icon, label]) => (
+        <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""} data-hub={id} onClick={() => app.set({ hubTab: id })}>
+          <Icon name={icon} size={16} />
+          <span>{t(label)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function KnowledgeHub({ initialQuery = "" }) {
+  const tab = useStore(hubTabOf);
+  useEffect(() => {
+    quiet(A.loadLibraryChats());
+  }, []);
+  return (
+    <section className="hub" id="knowledge-hub" aria-label={t("hub.title")}>
+      {tab === "search" ? <HubSearch initialQuery={initialQuery} /> : <LibraryChat />}
     </section>
   );
 }
 
+function HubSearch({ initialQuery }) {
+  const [query, setQuery] = useState(initialQuery);
+  const [types, setTypes] = useState("all");
+  const state = useSearch(query, { types: types === "all" ? ["page", "note"] : [types], limit: 30 });
+  return (
+    <div className="hub-body">
+      <label className="search big">
+        <Icon name="search" size={18} />
+        <input id="hub-search" type="search" autoComplete="off" placeholder={t("hub.searchPh")} aria-label={t("hub.searchPh")} value={query} onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      <div className="hub-filters">
+        <div className="chips" id="hub-types">
+          {[
+            ["all", "srch.all"],
+            ["page", "srch.bookText"],
+            ["note", "srch.notes"],
+          ].map(([k, l]) => (
+            <button key={k} className={`chip${types === k ? " active" : ""}`} data-type={k} onClick={() => setTypes(k)}>
+              {t(l)}
+            </button>
+          ))}
+        </div>
+        <MeaningNote compact />
+      </div>
+      {state.info?.unread > 0 && <p className="field-hint">{t("srch.unread", { n: state.info.unread })}</p>}
+      <HitList state={state} />
+    </div>
+  );
+}
+
+// Conversations with the library. Its title opens the others; the language and
+// level of the answers are in the question box and can change between questions.
 function LibraryChat() {
-  const chat = useStore((s) => s.libChat);
+  const chats = useStore((s) => s.libChats);
+  const id = useStore((s) => s.libChatId);
+  useStore((s) => s.libChatLang);
+  useStore((s) => s.libChatLevel);
   const [q, setQ] = useState("");
   const log = useRef(null);
+  const chat = A.libraryChat();
+  const messages = chat?.messages || [];
+  const waiting = Boolean(messages.at(-1)?.pending);
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
-  }, [chat]);
+  }, [messages.length, waiting, id]);
   const send = (text) => {
-    if (!text.trim()) return;
+    if (!text.trim() || waiting) return;
     setQ("");
     quiet(A.askLibrary(text));
   };
+  const pick = (e) =>
+    openMenu(e.currentTarget, [
+      { header: t("hub.chats") },
+      ...chats.map((c) => ({ icon: c.id === id ? "check" : "chat", label: c.title, active: c.id === id, action: () => A.openLibraryChat(c.id) })),
+      ...(chat
+        ? [{ sep: true }, { icon: "pencil", label: t("hub.rename"), action: () => A.renameLibraryChat(chat.id) }, { icon: "trash", label: t("common.delete"), danger: true, action: () => A.deleteLibraryChat(chat.id) }]
+        : []),
+    ]);
   return (
     <div className="hub-body hub-chat">
-      <MeaningNote compact />
-      {chat.length > 0 && (
-        <button type="button" className="btn ghost sm chat-clear" id="libchat-clear" onClick={A.clearLibraryChat}>
-          <Icon name="trash" size={14} />
-          {t("ask.clear")}
-        </button>
+      {chats.length > 0 && (
+        <header className="conv-head">
+          <button type="button" className="conv-title" id="libchat-list" aria-haspopup="menu" data-tip={t("hub.chats")} onClick={pick}>
+            <span>{chat?.title || t("hub.new")}</span>
+            <Icon name="chevronDown" size={16} />
+          </button>
+          <IconBtn className="sm" id="libchat-new" icon="plus" size={18} tip={t("hub.new")} disabled={!chat} onClick={A.newLibraryChat} />
+        </header>
       )}
-      <div className="chat-log" id="libchat-log" ref={log} aria-live="polite">
-        {!chat.length && (
-          <Empty icon="chat">
-            <p>{t("hub.askEmpty")}</p>
-            <div className="suggestions">
-              {["hub.s1", "hub.s2", "hub.s3"].map((k) => (
-                <button key={k} className="chip" onClick={() => send(t(k))}>
-                  {t(k)}
-                </button>
-              ))}
-            </div>
-          </Empty>
-        )}
-        {chat.map((m, i) =>
-          m.role === "user" ? (
-            <div key={i} className="msg user">
-              {m.content}
-            </div>
-          ) : m.pending ? (
-            <div key={i} className="msg bot pending">
-              <span className="typing">
-                <i />
-                <i />
-                <i />
-              </span>
-            </div>
-          ) : m.error ? (
-            <div key={i} className="msg bot">
-              <ErrorBox message={m.error} onFix={() => A.openSettings("providers")} />
-            </div>
-          ) : (
-            <div key={i} className="msg bot">
-              <CitedAnswer text={m.content} sources={m.sources} />
-              <div className="msg-actions">
-                <IconBtn className="xs" icon="copy" size={16} tip={t("common.copy")} onClick={() => navigator.clipboard.writeText(m.content)} />
+      {messages.length > 0 ? (
+        <div className="chat-log" id="libchat-log" ref={log} aria-live="polite">
+          {messages.map((m, i) =>
+            m.role === "user" ? (
+              <div key={i} className="msg user">
+                {m.content}
               </div>
-            </div>
-          ),
-        )}
-      </div>
+            ) : m.pending ? (
+              <div key={i} className="msg bot pending">
+                <span className="typing">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </div>
+            ) : m.error ? (
+              <div key={i} className="msg bot">
+                <ErrorBox message={m.error} onFix={() => A.openSettings("providers")} fix={m.fix} />
+              </div>
+            ) : (
+              <div key={i} className="msg bot">
+                <CitedAnswer text={m.content} sources={m.sources} />
+                <div className="msg-actions">
+                  <IconBtn className="xs" icon="copy" size={15} tip={t("common.copy")} onClick={() => navigator.clipboard.writeText(m.content)} />
+                </div>
+              </div>
+            ),
+          )}
+        </div>
+      ) : (
+        <div className="hub-start">
+          <h2>{t("hub.askPh")}</h2>
+          <p className="field-hint">{t("hub.askEmpty")}</p>
+        </div>
+      )}
       <form
-        className="composer"
+        className="ask-box"
         id="libchat-form"
         onSubmit={(e) => {
           e.preventDefault();
           send(q);
         }}
       >
-        <input id="libchat-input" autoComplete="off" placeholder={t("hub.askPh")} aria-label={t("hub.askPh")} value={q} onChange={(e) => setQ(e.target.value)} />
-        <IconBtn type="submit" className="primary" icon="send" size={18} tip={t("ask.send")} />
+        <input id="libchat-input" autoComplete="off" placeholder={t("hub.more")} aria-label={t("hub.askPh")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="ask-tools">
+          <label className="chip-select" data-tip={t("hub.lang")}>
+            <Icon name="globe" size={15} />
+            <select id="libchat-lang" aria-label={t("hub.lang")} value={A.libraryChatLang()} onChange={(e) => A.setLibraryChatLang(e.target.value)}>
+              <LangOptions none={t("hub.langSame")} />
+            </select>
+          </label>
+          <label className="chip-select" data-tip={t("tip.level")}>
+            <select id="libchat-level" aria-label={t("tip.level")} value={A.libraryChatLevel()} onChange={(e) => A.setLibraryChatLevel(e.target.value)}>
+              {Object.keys(LEVELS).map((l) => (
+                <option key={l} value={l}>
+                  {t(`level.${l}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="spacer" />
+          <IconBtn type="submit" className="primary sm" icon="send" size={17} tip={t("ask.send")} disabled={!q.trim() || waiting} />
+        </div>
       </form>
+      {!messages.length && (
+        <div className="suggestions">
+          {["hub.s1", "hub.s2", "hub.s3"].map((k) => (
+            <button key={k} className="chip" onClick={() => send(t(k))}>
+              {t(k)}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

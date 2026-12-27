@@ -1,6 +1,8 @@
 // Small shared components. Text is always rendered by React (escaped); the only
 // raw HTML is the output of md(), which escapes its input first.
-import { forwardRef } from "react";
+import { MAX_PANELS, panelCount } from "../features/story.js";
+import { pickModel } from "./models.js";
+import { forwardRef, useEffect, useState } from "react";
 import { P } from "../ui/icons.js";
 import { md as mdHtml, hue } from "../ui/dom.js";
 import { t } from "../i18n/index.js";
@@ -8,8 +10,9 @@ import { INDIAN_LANGUAGES, WORLD_LANGUAGES } from "../config.js";
 import { displayLang } from "./actions.js";
 
 // <option>s for a language <select>, grouped: Indian languages, then others.
-export const LangOptions = ({ auto = false }) => (
+export const LangOptions = ({ auto = false, none = "" }) => (
   <>
+    {none && <option value="">{none}</option>}
     {auto && <option value="auto">{displayLang("auto")}</option>}
     {[["lang.indian", INDIAN_LANGUAGES], ["lang.world", WORLD_LANGUAGES]].map(([label, list]) => (
       <optgroup key={label} label={t(label)}>
@@ -69,14 +72,16 @@ export const Skeleton = ({ lines = 4 }) => (
   </div>
 );
 
-export function ErrorBox({ message, onFix }) {
-  const fixable = /Settings|key|token/i.test(message);
+// fix: { capability, retry } when another model could do it (see models.js).
+export function ErrorBox({ message, onFix, fix }) {
+  const fixable = !fix && /Settings|key|token/i.test(message);
   return (
     <div className="error-box" role="alert">
       <Icon name="alert" size={18} />
       <div>
         <p>{message}</p>
         {fixable && onFix && <Btn className="sm" icon="key" iconSize={14} label={t("err.openSettings")} onClick={onFix} />}
+        {fix && <Btn className="sm" data-act="pick-model" icon="sparkles" iconSize={14} label={t("mdl.pick")} onClick={() => pickModel(fix.capability, { error: message, retry: fix.retry })} />}
       </div>
     </div>
   );
@@ -123,5 +128,25 @@ export function Empty({ icon, size = 28, children, className = "" }) {
       </div>
       {children}
     </div>
+  );
+}
+
+// How many panels a story has: any number, by the buttons or typed.
+export function PanelCount({ id, value, onChange }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => {
+    setText(String(value));
+  }, [value]);
+  const set = (v) => {
+    const n = panelCount(v);
+    setText(String(n));
+    onChange(n);
+  };
+  return (
+    <span className="stepper" id={id}>
+      <IconBtn className="sm" icon="minus" size={16} tip={t("story.fewer")} disabled={value <= 1} onClick={() => set(value - 1)} />
+      <input type="number" min="1" max={MAX_PANELS} inputMode="numeric" aria-label={t("story.panels")} value={text} onChange={(e) => (setText(e.target.value), Number(e.target.value) >= 1 && onChange(panelCount(e.target.value)))} onBlur={(e) => set(e.target.value)} />
+      <IconBtn className="sm" icon="plus" size={16} tip={t("story.more")} disabled={value >= MAX_PANELS} onClick={() => set(value + 1)} />
+    </span>
   );
 }

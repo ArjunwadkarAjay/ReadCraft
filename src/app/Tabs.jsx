@@ -11,38 +11,76 @@ import { app, ask, busy, openMenu, toast, useStore } from "./store.js";
 import { LANDSCAPE_PHONE, PHONE, useBusy, useSettings } from "./hooks.js";
 import * as A from "./actions.js";
 import { STORY_STYLES, displayLang, viewer } from "./actions.js";
-import { Btn, Empty, ErrorBox, Icon, IconBtn, LangOptions, Markdown, Skeleton, Switch } from "./ui.jsx";
+import { Btn, Empty, ErrorBox, Icon, IconBtn, LangOptions, Markdown, PanelCount, Skeleton, Switch } from "./ui.jsx";
 import { StoryPlayer } from "./StoryPlayer.jsx";
 import { openJobs } from "./Jobs.jsx";
 import { openBookData } from "./BookData.jsx";
+import { pickModel } from "./models.js";
 import { CitedAnswer, HitList, MeaningNote, useSearch } from "./Search.jsx";
 
 const fix = () => A.openSettings("providers");
 const quiet = (p) => p?.catch?.(() => {});
 const copy = (text) => navigator.clipboard.writeText(text).then(() => toast(t("common.copied"), "success"));
 
-function ResultCard({ r, note, actions, id }) {
-  if (!r) return null;
+function ResultCard({ r, note, body, buttons, id }) {
   const quote = r.quote || "";
+  const out = `${id.split("-")[0]}-out`;
   return (
     <article className={`result enter${r.loading ? " is-loading" : ""}`} key={r.n} id={id}>
       {note && <div className="result-note">{note}</div>}
       {quote && <blockquote className="source">{quote.length > 320 ? `${quote.slice(0, 320)}…` : quote}</blockquote>}
-      {r.loading ? <div className="prose" id={`${id?.split("-")[0]}-out`}><Skeleton lines={5} /></div> : r.error ? <div className="prose" id={`${id?.split("-")[0]}-out`}><ErrorBox message={r.error} onFix={fix} /></div> : actions.body}
-      {!r.loading && !r.error && <footer className="result-actions">{actions.buttons}</footer>}
+      {r.loading ? <div className="prose" id={out}><Skeleton lines={5} /></div> : r.error ? <div className="prose" id={out}><ErrorBox message={r.error} onFix={fix} fix={r.fix} /></div> : body}
+      {!r.loading && !r.error && <footer className="result-actions">{buttons}</footer>}
     </article>
   );
 }
 
-const ResultButtons = ({ onSave, onListen, onCopy, onRedo, extra }) => (
+// Where a result is kept: in Notes (or the page translations) and on its page.
+const Kept = ({ r }) => (
   <>
+    <Icon name="check" size={14} />
+    <span>{t("res.kept", { page: r.page, lang: displayLang(r.lang) })}</span>
+  </>
+);
+
+const ResultButtons = ({ r, onListen, onCopy, onRedo, extra }) => (
+  <>
+    {/* A page translation has a button to cover the page with it instead. */}
+    {r.id && !r.id.startsWith("tr:") && <Btn className="sm" data-act="onpage" icon="eye" iconSize={15} label={t("annot.showOnPage")} onClick={() => A.openOnPage(r.id)} />}
     {extra}
-    <IconBtn className="sm" data-act="save" icon="bookmarkPlus" size={18} tip={t("act.save")} onClick={onSave} />
+    <span className="spacer" />
     <IconBtn className="sm" data-act="listen" icon="headphones" size={18} tip={t("act.listen")} onClick={onListen} />
     <IconBtn className="sm" data-act="copy" icon="copy" size={18} tip={t("common.copy")} onClick={onCopy} />
     <IconBtn className="sm" data-act="redo" icon="refresh" size={18} tip={t("act.redo")} onClick={onRedo} />
+    {r.id && <IconBtn className="sm" data-act="remove" icon="trash" size={18} tip={t("res.remove")} onClick={() => A.deleteNote(r.id)} />}
   </>
 );
+
+// After the language is changed: the result again, in the new one.
+function RedoIn({ r, onRedo }) {
+  const { reading } = useSettings();
+  if (!reading.targetLang || !r.lang || r.loading || reading.targetLang === r.lang) return null;
+  return <Btn className="sm" data-act="redo-lang" icon="languages" iconSize={15} label={t("res.redoIn", { lang: displayLang(reading.targetLang) })} onClick={onRedo} />;
+}
+
+// What was already made for the page being read, so it can be found again here.
+function OnThisPage({ kind, except }) {
+  const book = useStore((s) => s.book);
+  const page = useStore((s) => s.page);
+  useStore((s) => s.rev);
+  const items = [...(kind === "translation" ? A.pageTranslations(book) : []), ...(book?.notes || []).filter((n) => n.kind === kind)].filter((n) => n.page === page && n.id !== except);
+  if (!items.length) return null;
+  return (
+    <section className="on-page" data-kind={kind}>
+      <h4 className="section-title">{t("res.onThisPage", { page })}</h4>
+      <ul className="kb-list">
+        {items.map((n, i) => (
+          <NoteCard key={n.id} n={n} index={i} />
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 // "Do this for many pages": opens a job with this tab's feature.
 function ManyPages({ kind }) {
@@ -59,7 +97,7 @@ export function ExplainTab() {
   const x = useStore((s) => s.explain);
   const [loading, run] = useBusy();
   const [summing, runSum] = useBusy();
-  const lang = () => getSettings().reading.targetLang;
+  const redo = () => quiet(A.runExplain(x.quote || null, x.page, x.rects, { again: true }));
   return (
     <>
       <div className="tab-cta">
@@ -75,39 +113,43 @@ export function ExplainTab() {
         <ResultCard
           r={x}
           id="explain-result"
-          actions={{
-            body: <Markdown text={x.text} id="explain-out" />,
-            buttons: (
-              <ResultButtons
-                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "explanation", lang: lang(), rects: x.rects })}
-                onListen={() => A.runListen(stripMd(x.text), { continuePages: false, lang: lang() })}
-                onCopy={() => copy(x.text)}
-                onRedo={() => quiet(A.runExplain(x.quote || null, x.page))}
-              />
-            ),
-          }}
+          note={x.id && <Kept r={x} />}
+          body={<Markdown text={x.text} id="explain-out" />}
+          buttons={
+            <ResultButtons r={x} extra={<RedoIn r={x} onRedo={redo} />} onListen={() => A.runListen(stripMd(x.text), { continuePages: false, lang: x.lang })} onCopy={() => copy(x.text)} onRedo={redo} />
+          }
         />
       )}
+      <OnThisPage kind="explanation" except={x?.id} />
     </>
   );
 }
 
 export function TranslateTab() {
   const x = useStore((s) => s.translation);
+  useStore((s) => s.rev);
   const { reading } = useSettings();
   const [loading, run] = useBusy();
+  const redo = () => quiet(A.runTranslate(x.quote || null, x.page, x.rects, { again: true }));
+  const kept = x?.id && A.findNote(x.id);
+  const covering = kept && A.showsChanged(kept);
   return (
     <>
       <div className="lang-route">
-        <label className="chip-select">
-          <select id="source-lang" value={reading.sourceLang} aria-label={t("reading.source")} onChange={(e) => A.setPref("sourceLang", e.target.value)}>
+        <label className="route-lang">
+          <span>{t("translate.from")}</span>
+          <select id="source-lang" value={reading.sourceLang} onChange={(e) => A.setPref("sourceLang", e.target.value)}>
             <LangOptions auto />
           </select>
         </label>
         <Icon name="arrowRight" size={18} />
-        <span className="chip accent" id="target-chip">
-          {displayLang(reading.targetLang)}
-        </span>
+        <label className={`route-lang${reading.targetLang ? "" : " unset"}`}>
+          <span>{t("translate.to")}</span>
+          <select id="target-lang" value={reading.targetLang} onChange={(e) => A.setPref("targetLang", e.target.value)}>
+            {!reading.targetLang && <option value="">{t("lang.choose")}</option>}
+            <LangOptions />
+          </select>
+        </label>
       </div>
       <div className="tab-cta">
         <Btn className="primary grow" id="translate-page" icon="languages" label={t("translate.page")} loading={loading} onClick={() => run(() => quiet(A.runTranslate(null)))} />
@@ -121,54 +163,45 @@ export function TranslateTab() {
         <ResultCard
           r={x}
           id="translate-result"
-          note={
-            x.cached && (
-              <>
-                <Icon name="check" size={14} />
-                <span>{t("translate.saved", { page: x.page, lang: displayLang(x.lang) })}</span>
-              </>
-            )
+          note={x.id && <Kept r={x} />}
+          body={
+            <div className="prose" id="translate-out">
+              {(x.text || "").split(/\n{2,}/).map((p, i) => (
+                <p key={i}>{p}</p>
+              ))}
+            </div>
           }
-          actions={{
-            body: (
-              <div className="prose" id="translate-out">
-                {(x.text || "").split(/\n{2,}/).map((p, i) => (
-                  <p key={i}>{p}</p>
-                ))}
-              </div>
-            ),
-            buttons: (
-              <ResultButtons
-                onSave={() => A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang, rects: x.rects })}
-                extra={
-                  x.rects?.length > 0 && (
+          buttons={
+            <ResultButtons
+              r={x}
+              extra={
+                <>
+                  {kept && (
                     <Btn
                       className="sm"
                       id="translate-onpage"
-                      icon="eye"
+                      icon={covering ? "file" : "languages"}
                       iconSize={15}
-                      label={t("annot.showOnPage")}
+                      label={t(covering ? "res.showOriginal" : "res.cover")}
                       onClick={() => {
-                        const n = A.addNote({ page: x.page, quote: x.quote, note: x.text, kind: "translation", lang: x.lang, rects: x.rects, overlay: true, show: "changed" });
-                        A.showOnPage(n.id, true); // shown even when the setting says "original": this was asked for
-                        if (!app.get().annotsOn) A.setAnnotationsOn(true);
+                        A.showOnPage(x.id, !covering);
+                        if (x.page !== viewer.currentPage) A.goTo(x.page);
                         // Phones: the sheet covers the page, so close it to show the result.
                         if (matchMedia(`${PHONE}, ${LANDSCAPE_PHONE}`).matches) A.setPanel(false);
                       }}
                     />
-                  )
-                }
-                onListen={() => A.runListen(x.text, { continuePages: false, lang: x.lang })}
-                onCopy={() => copy(x.text)}
-                onRedo={() => {
-                  if (!x.quote) app.get().book.translations = app.get().book.translations.filter((y) => !(y.page === x.page && y.lang === x.lang));
-                  quiet(A.runTranslate(x.quote || null, x.page));
-                }}
-              />
-            ),
-          }}
+                  )}
+                  <RedoIn r={x} onRedo={redo} />
+                </>
+              }
+              onListen={() => A.runListen(x.text, { continuePages: false, lang: x.lang })}
+              onCopy={() => copy(x.text)}
+              onRedo={redo}
+            />
+          }
         />
       )}
+      <OnThisPage kind="translation" except={x?.id} />
     </>
   );
 }
@@ -177,6 +210,7 @@ export function ListenTab() {
   const listening = useStore((s) => s.listening);
   const status = useStore((s) => s.listenStatus);
   const error = useStore((s) => s.listenError);
+  const errorFix = useStore((s) => s.listenFix);
   const parts = useStore((s) => s.listenParts);
   const index = useStore((s) => s.listenIndex);
   const { reading } = useSettings();
@@ -204,7 +238,7 @@ export function ListenTab() {
         </button>
       </div>
       <div className="status" id="listen-status" role="status">
-        {error ? <ErrorBox message={error} onFix={fix} /> : status || t("listen.idle")}
+        {error ? <ErrorBox message={error} onFix={fix} fix={errorFix} /> : status || t("listen.idle")}
       </div>
       <div className="row center">
         <Switch checked={reading.autoContinue} onChange={(v) => A.setPref("autoContinue", v)} label={t("listen.continue")} />
@@ -279,7 +313,7 @@ export function AskTab() {
             </div>
           ) : m.error ? (
             <div key={i} className="msg bot">
-              <ErrorBox message={m.error} onFix={fix} />
+              <ErrorBox message={m.error} onFix={fix} fix={m.fix} />
             </div>
           ) : (
             <div key={i} className="msg bot">
@@ -366,6 +400,7 @@ function NoteCard({ n, index }) {
         </button>
         <span className="tag">{t(`kind.${n.kind}`)}</span>
         {n.lang && <span className="field-hint">{displayLang(n.lang)}</span>}
+        {n.kind !== "highlight" && <IconBtn className="xs" icon="eye" size={15} tip={t("annot.showOnPage")} data-onpage={n.id} onClick={() => A.openOnPage(n.id)} />}
         <IconBtn className="xs" icon="trash" size={15} tip={t("common.delete")} data-del={n.id} onClick={() => setLeaving(true)} />
       </div>
       {n.quote && <blockquote>{n.quote.slice(0, 280)}</blockquote>}
@@ -491,6 +526,7 @@ export function StoryTab({ active }) {
   const story = useStore((s) => s.story);
   const status = useStore((s) => s.storyStatus);
   const panels = useStore((s) => s.storyPanels);
+  const progress = useStore((s) => s.storyProgress);
   const style = useStore((s) => s.storyStyle);
   const page = useStore((s) => s.page);
   const numPages = useStore((s) => s.numPages);
@@ -521,13 +557,7 @@ export function StoryTab({ active }) {
           </div>
           <div className="row between">
             <span className="field-label">{t("story.panels")}</span>
-            <div className="seg sm" id="story-panels" role="radiogroup" aria-label={t("story.panels")}>
-              {[3, 4, 6].map((v) => (
-                <button key={v} role="radio" aria-checked={panels === v} className={panels === v ? "active" : ""} onClick={() => app.set({ storyPanels: v })}>
-                  {v}
-                </button>
-              ))}
-            </div>
+            <PanelCount id="story-panels" value={panels} onChange={(v) => app.set({ storyPanels: v })} />
           </div>
           <div className="style-chips" id="story-styles">
             {STORY_STYLES.map(([emoji, key], i) => (
@@ -540,7 +570,14 @@ export function StoryTab({ active }) {
           <Btn className="primary block" id="story-make" icon="wand" label={t("story.make")} onClick={make} />
           <ManyPages kind="story" />
           <p className="field-hint" id="story-hint">
-            {isConfigured("image") ? "" : t("story.noImages")}
+            {!isConfigured("image") && (
+              <>
+                {t("story.noImages")}{" "}
+                <button type="button" className="link" id="story-pick-image" onClick={() => pickModel("image")}>
+                  {t("story.pickImage")}
+                </button>
+              </>
+            )}
           </p>
         </div>
       )}
@@ -549,11 +586,14 @@ export function StoryTab({ active }) {
           <div className="story-loading">
             <Skeleton lines={3} />
             <p className="field-hint">
-              <Icon name="wand" size={16} /> {t("story.writing")}
+              <Icon name="wand" size={16} /> {progress?.done ? t("story.writingPart", progress) : t("story.writing")}
             </p>
           </div>
         )}
-        {status?.error && <ErrorBox message={status.error} onFix={fix} />}
+        {status?.error && <ErrorBox message={status.error} onFix={fix} fix={status.fix} />}
+        {story && isConfigured("image") && story.panels.some((p) => !p.image) && !story.panels.some((p) => p.loading) && (
+          <Btn className="sm" id="story-draw" icon="image" iconSize={15} label={t("story.draw")} onClick={() => A.illustrate(book.id, story)} />
+        )}
         {story && <StoryPlayer story={story} onClose={() => app.set({ story: null })} />}
       </div>
       {stories.length > 0 && (

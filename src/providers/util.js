@@ -72,6 +72,25 @@ export function translationPrompt(text, source, target, sourceName, targetName) 
         "You are a professional translator. Translate the user's text faithfully and naturally. " +
         "Return only the translation, no notes, no quotes.",
     },
-    { role: "user", content: `Translate from ${sourceName} (${source}) to ${targetName} (${target}):\n\n${text}` },
+    { role: "user", content: `Translate ${source === "auto" ? "" : `from ${sourceName} (${source}) `}to ${targetName} (${target}):\n\n${text}` },
   ];
+}
+
+export const isLocalUrl = (url) => /localhost|127\.0\.0\.1/.test(url || "");
+
+// Reading a page's picture with a chat model that can see (see reader/docai.js).
+export const ocrPrompt = (language) =>
+  "Transcribe all the text on this book page exactly as printed, in reading order" +
+  (language ? ` (the book is probably in ${language})` : "") +
+  ". Keep the original language and script: do not translate, summarise, correct or comment. " +
+  "Separate paragraphs with a blank line. Write tables as one row per line with cells separated by \" | \". " +
+  "Describe each picture or chart briefly on its own line as [Picture: description]. Leave out page numbers. " +
+  "Reply with the text only, or [EMPTY] if there is nothing to read.";
+
+// A vector scaled to length 1, so comparing two is one dot product.
+export function normalize(v) {
+  let n = 0;
+  for (const x of v) n += x * x;
+  n = Math.sqrt(n) || 1;
+  return v.map((x) => x / n);
 }

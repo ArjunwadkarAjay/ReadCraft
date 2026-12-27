@@ -19,6 +19,7 @@ import { JobsButton, JobsDialog } from "./Jobs.jsx";
 import { BookDataDialog } from "./BookData.jsx";
 import { VaultDialog } from "./Vault.jsx";
 import { ConnectAiDialog } from "./ConnectAi.jsx";
+import { ModelDialog } from "./ModelDialog.jsx";
 import { isReady } from "../providers/index.js";
 import { Icon, IconBtn } from "./ui.jsx";
 
@@ -164,6 +165,7 @@ export function App() {
       <BookDataDialog />
       <VaultDialog />
       <ConnectAiDialog />
+      <ModelDialog />
       <IndexingBar />
       <AskDialog />
       <Menu />

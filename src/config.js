@@ -34,9 +34,9 @@ export const langName = (code) => (LANGUAGES.find(([c]) => c === code) || [code,
 // Connection types the app knows how to talk to. Add a new file in src/providers
 // and register it in providers/index.js to support another SDK.
 export const CONNECTION_TYPES = {
-  sarvam: { label: "Sarvam AI", desc: "conn.sarvam", sdk: "sarvamai", capabilities: ["chat", "translate", "tts"], needsKey: true },
-  "openai-compatible": { label: "OpenAI-compatible", desc: "conn.openai", sdk: "openai", capabilities: ["chat", "translate", "tts", "image"], needsKey: true },
-  huggingface: { label: "Hugging Face", desc: "conn.hf", sdk: "fetch", capabilities: ["image"], needsKey: true },
+  sarvam: { label: "Sarvam AI", desc: "conn.sarvam", sdk: "sarvamai", capabilities: ["chat", "translate", "tts", "ocr"], needsKey: true },
+  "openai-compatible": { label: "OpenAI-compatible", desc: "conn.openai", sdk: "openai", capabilities: ["chat", "translate", "tts", "image", "ocr"], needsKey: true },
+  huggingface: { label: "Hugging Face", desc: "conn.hf", sdk: "@huggingface/inference", capabilities: ["image"], needsKey: true },
   browser: { label: "Browser voice", desc: "conn.browser", sdk: "Web Speech", capabilities: ["tts"], needsKey: false },
 };
 
@@ -46,7 +46,14 @@ export const CAPABILITIES = {
   translate: { label: "cap.translate", hint: "cap.translate.hint", icon: "languages" },
   tts: { label: "cap.tts", hint: "cap.tts.hint", icon: "headphones" },
   image: { label: "cap.image", hint: "cap.image.hint", icon: "image" },
+  // Works without any provider: PaddleOCR or Tesseract, on this device (see DEVICE).
+  ocr: { label: "cap.ocr", hint: "cap.ocr.hint", icon: "scan", device: true },
 };
+
+// The routing value for "on this device" (features with device: true above).
+export const DEVICE = "device";
+// What reads pages on this device, by routing.ocr.model ("" is the default).
+export const DEVICE_ENGINES = { "": "PaddleOCR", tesseract: "Tesseract" };
 
 function defaults() {
   const connections = [
@@ -72,12 +79,15 @@ function defaults() {
       translate: { connection: pick(env.VITE_TRANSLATE_PROVIDER, "sarvam"), model: "sarvam-translate:v1" },
       tts: { connection: pick(env.VITE_TTS_PROVIDER, "sarvam"), model: "bulbul:v3", voice: "shubh" },
       image: { connection: pick(env.VITE_IMAGE_PROVIDER, null), model: "" },
+      ocr: { connection: DEVICE, model: "" },
     },
     // Search: words always; meaning (embeddings) is "off" or a connection id.
     // Sarvam's EmbeddingGemma 2 by default; it runs once a Sarvam key is added.
     search: { meaning: "sarvam", model: "" },
     fallbackChatModel: env.VITE_OPENAI_MODEL || "openai/gpt-4o-mini",
-    reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true, pageText: "changed", pageRead: { auto: true, engine: "device", lang: "auto" } },
+    // targetLang "": not chosen yet. Answers are then in the language of the text (or
+    // of the question), and Translate asks. sourceLang "auto": found from the text.
+    reading: { targetLang: "", level: "simple", sourceLang: "auto", autoContinue: true, pageText: "changed", pageRead: { auto: true, lang: "auto" } },
     appearance: { mode: "light", uiLang: "en" },
     storage: {
       // The library always lives on this device first (IndexedDB, or files on desktop).
@@ -95,7 +105,8 @@ function defaults() {
 }
 
 function merge(base, over) {
-  if (Array.isArray(base) || typeof base !== "object" || base === null) return over ?? base;
+  // A saved null counts: it is a feature turned off in Settings → Features.
+  if (Array.isArray(base) || typeof base !== "object" || base === null) return over === undefined ? base : over;
   const out = { ...base };
   for (const k of Object.keys(over || {})) out[k] = k in base ? merge(base[k], over[k]) : over[k];
   return out;
@@ -133,8 +144,22 @@ function migrate(s) {
   // option (English) while the app uses the stored code: fall back to the defaults.
   const r = s.reading || {};
   const known = (code) => LANGUAGES.some(([c]) => c === code);
-  if (!known(r.targetLang)) r.targetLang = "hi-IN";
-  if (!known(r.sourceLang)) r.sourceLang = "en-IN";
+  if (r.targetLang && !known(r.targetLang)) r.targetLang = "";
+  if (r.sourceLang !== "auto" && !known(r.sourceLang)) r.sourceLang = "auto";
+  // The book's language used to be English unless changed, for every book: it is
+  // found from the text now. Switched once; another language chosen by hand stays.
+  if (!r.sourceAuto) {
+    if (r.sourceLang === "en-IN") r.sourceLang = "auto";
+    r.sourceAuto = true;
+  }
+  // Who reads pages without text moved from Settings → Reading to Settings → Features.
+  if (r.pageRead?.engine) {
+    if (r.pageRead.engine === "sarvam") {
+      const c = s.connections.find((x) => x.type === "sarvam" && x.apiKey) || s.connections.find((x) => x.type === "sarvam");
+      if (c) s.routing.ocr = { connection: c.id, model: "" };
+    }
+    delete r.pageRead.engine;
+  }
   return s;
 }
 

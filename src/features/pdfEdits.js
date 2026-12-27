@@ -2,7 +2,7 @@
 // (as vector lines), text boxes, highlights, and the rotation chosen in the
 // app. Text boxes are drawn as pictures so every script (Hindi, Chinese, ...)
 // comes out right without embedding fonts.
-import { PDFDocument, PDFHexString, LineCapStyle, LineJoinStyle, degrees, rgb } from "pdf-lib";
+import { PDFDocument, PDFHexString, PDFName, LineCapStyle, LineJoinStyle, degrees, rgb } from "pdf-lib";
 import { rotPoint, rotRect, unrot } from "../reader/geometry.js";
 
 const hex = (c) => {
@@ -86,7 +86,7 @@ export async function pdfWithEdits(bytes, book, label = (n) => n.kind) {
         const quads = [], xs = [], ys = [];
         for (const r of h.rects) {
           const u = rotRect(r, unrot(own));
-          if (h.kind === "highlight" || h.kind === "note") {
+          if (isMark) {
             page.drawRectangle({ x: box.x + u.x * W, y: box.y + H - (u.y + u.h) * H, width: u.w * W, height: u.h * H, color: hex(color), opacity: 0.4 });
           }
           // QuadPoints: top-left, top-right, bottom-left, bottom-right
@@ -104,14 +104,20 @@ export async function pdfWithEdits(bytes, book, label = (n) => n.kind) {
           Subj: PDFHexString.fromText(h.kind),
           F: 4,
         });
+        // The colour is already painted on the page: an empty appearance keeps
+        // readers from painting it a second time over it.
+        if (isMark) annot.set(PDFName.of("AP"), pdf.context.obj({ N: pdf.context.register(pdf.context.formXObject([], { BBox: annot.get(PDFName.of("Rect")) })) }));
         page.node.addAnnot(pdf.context.register(annot));
       } else {
         // A note on the page (explanation, translation, answer, summary): a sticky note in the top-right margin.
-        const top = box.y + H - 28 - sticky++ * 26;
+        // A full margin continues in a second column, so none fall off the page.
+        const rows = Math.max(1, Math.floor((H - 40) / 26));
+        const right = box.x + W - 8 - Math.floor(sticky / rows) * 24;
+        const top = box.y + H - 28 - (sticky++ % rows) * 26;
         const annot = pdf.context.obj({
           Type: "Annot",
           Subtype: "Text",
-          Rect: [box.x + W - 28, top - 20, box.x + W - 8, top],
+          Rect: [right - 20, top - 20, right, top],
           Contents: PDFHexString.fromText(body),
           T: PDFHexString.fromText("ReadCraft"),
           Subj: PDFHexString.fromText(h.kind),
