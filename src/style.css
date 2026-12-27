@@ -1551,3 +1551,11 @@ input[type="radio"]:focus-visible { outline: 2px solid var(--accent); outline-of
 @media (prefers-reduced-motion: reduce) { .pdf-page[data-read="busy"]::before { animation: none; } }
 .scan-notice .scan-actions { display: flex; gap: 4px; align-items: center; }
 .pdf-page[data-read="unclear"]::before { color: #b45309; border-color: #fcd34d; }
+.feat-text strong { display: inline-flex; align-items: center; gap: 6px; }
+.feat-ok { color: #16a34a; }
+.feat-status { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0; font-size: 0.82rem; color: var(--muted); }
+.feat-status.ok { color: #15803d; }
+.feat-status.warn { color: #b45309; }
+.feat-status .btn { margin-inline-start: auto; }
+.feat-status .btn + .btn { margin-inline-start: 0; }
+@media (max-width: 640px) { .feat-status { grid-column: 1; } }
