@@ -24,6 +24,7 @@
   },
   "homepage": "https://github.com/ArjunwadkarAjay/ReadCraft#readme",
   "dependencies": {
+    "@huggingface/inference": "^4.14.3",
     "fflate": "^0.8.4",
     "mammoth": "^1.13.1",
     "openai": "^7.82.1",

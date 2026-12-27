@@ -859,6 +859,8 @@ export default {
   "read.paused": "Reading pages paused · {done} of {total}",
   "read.keepReading": "Keep reading: each page gets its text as soon as it's read.",
   "read.inJobs": "Show in Jobs",
+  "read.minimize": "Move to background",
+  "read.expand": "Show reading progress",
   "read.started": "Reading pages in the background. See Jobs for progress.",
   "read.jobNeedsKey": "Sarvam Document AI needs a Sarvam AI key (Settings → AI providers), or choose On this device in Settings → Reading.",
   "read.bgDone": "{title}: read {n} page(s) without text",

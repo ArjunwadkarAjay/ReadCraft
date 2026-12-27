@@ -1,6 +1,6 @@
 // Reader: pdf.js stage, page dock, selection toolbar, tool panel (side panel on
 // desktop, draggable bottom sheet on phones) and the tab rail / tab bar.
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LEVELS } from "../features/prompts.js";
 import { t } from "../i18n/index.js";
 import { app, ask, confirmAsk, openMenu, toast, useStore } from "./store.js";
@@ -533,6 +533,8 @@ function ScanNotice() {
   const bookId = useStore((s) => s.book?.id);
   const rd = useStore((s) => s.reading[bookId]);
   const job = useStore((s) => s.jobs.find((j) => j.kind === "read" && j.bookId === bookId && LIVE.includes(j.status)));
+  // Moved to the background: the work carries on, and only a small chip stays on the page.
+  const [minimized, setMinimized] = useState(false);
   // Each page says whether it has been read: the reader stays usable meanwhile.
   useEffect(() => {
     if (!viewer) return;
@@ -560,6 +562,14 @@ function ScanNotice() {
             : job.status === "error"
               ? `${t("job.status.error")}: ${job.error}`
               : t("read.waiting");
+    if (minimized)
+      return (
+        <button type="button" className="scan-chip glass" id="scan-chip" onClick={() => setMinimized(false)} aria-label={t("read.expand")} title={t("read.expand")}>
+          <Icon name="scan" size={14} />
+          <span>{rd && rd.total > 0 ? `${rd.done}/${rd.total}` : job?.status === "paused" ? t("job.status.paused") : t("read.waiting")}</span>
+          <Icon name="chevronDown" size={14} />
+        </button>
+      );
     return (
       <div className="scan-notice glass" id="scan-notice" role="status">
         <Icon name="scan" size={16} />
@@ -574,6 +584,7 @@ function ScanNotice() {
           ) : (
             job && <IconBtn className="xs" id="scan-pause" icon="pause" size={15} tip={t("job.pause")} onClick={() => pauseJob(job.id)} />
           )}
+          <IconBtn className="xs" id="scan-minimize" icon="chevronUp" size={15} tip={t("read.minimize")} onClick={() => setMinimized(true)} />
           <IconBtn className="xs" id="scan-jobs" icon="layers" size={15} tip={t("read.inJobs")} onClick={() => openJobs()} />
         </div>
       </div>
