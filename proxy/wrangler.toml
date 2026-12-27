@@ -1,0 +1,8 @@
+name = "readcraft-sarvam-proxy"
+main = "worker.mjs"
+compatibility_date = "2024-09-01"
+
+# Comma-separated origins allowed to call the proxy, for example:
+#   https://arjunwadkarajay.github.io,http://localhost:5173
+[vars]
+ALLOWED_ORIGINS = "https://arjunwadkarajay.github.io"
