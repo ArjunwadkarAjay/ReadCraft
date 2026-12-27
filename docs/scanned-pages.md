@@ -21,6 +21,25 @@ its own mapping, so ReadCraft reads the page: it is detected as "old font" and
 offered for reading, and highlights made on it before are corrected from the
 text that was read.
 
+## When pages are read
+
+When a PDF is added, a **Read pages** job (see Jobs) checks every page and reads
+the ones without usable text, in the background and one book at a time. The
+book opens straight away; each page shows a small label (*No usable text*,
+*Waiting to be read*, *Reading this page…*, *✓ Text read*) and gets its text as
+soon as it is read. The job can be paused, resumed or cancelled from the
+reader bar or Jobs, and carries on by itself after the app is reloaded.
+
+Settings → Reading → **Pages without text** chooses:
+
+- **Read them when a PDF is added** (on by default). Off: the reader bar offers
+  reading when such a book is opened.
+- **On this device** (default) or **Sarvam Document AI**. The first time pages are read by hand, the dialog asks once and remembers the answer; after that (or once it is set here) it is not asked again.
+- The language for on-device reading: automatic (the book language, or Hindi
+  for an old-font book set to English) or any of the 123 languages.
+
+Books added before this checked and read the first time they are opened.
+
 ## Two ways to read
 
 | | On this device | Sarvam Document AI |

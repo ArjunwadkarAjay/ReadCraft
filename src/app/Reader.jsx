@@ -7,6 +7,8 @@ import { app, ask, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { PHONE, useMedia, useSettings } from "./hooks.js";
 import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf, readWithDocAi, dismissScan } from "./actions.js";
 import { candidates } from "../reader/docai.js";
+import { pauseJob, resumeJob } from "./jobs.js";
+import { openJobs } from "./Jobs.jsx";
 import { addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, stepPage, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
 import { REWRITE_STYLES } from "../features/prompts.js";
 import { Icon, IconBtn, Markdown, LangOptions } from "./ui.jsx";
@@ -524,22 +526,59 @@ function DrawBar() {
   );
 }
 
-// Pages without usable text (scans, pictures, tables): offer Sarvam Document AI.
+// Pages without usable text (scans, old fonts, pictures): how reading them is going, or an offer to read them.
+const LIVE = ["queued", "running", "paused", "error"];
 function ScanNotice() {
   const scan = useStore((s) => s.scan);
   const bookId = useStore((s) => s.book?.id);
-  if (!scan || scan.bookId !== bookId) return null;
-  if (scan.busy)
+  const rd = useStore((s) => s.reading[bookId]);
+  const job = useStore((s) => s.jobs.find((j) => j.kind === "read" && j.bookId === bookId && LIVE.includes(j.status)));
+  // Each page says whether it has been read: the reader stays usable meanwhile.
+  useEffect(() => {
+    if (!viewer) return;
+    if (!scan?.check || scan.bookId !== bookId) return viewer.setReadStates({});
+    const read = new Set(scan.read);
+    const wanted = job?.opts.pages || [...scan.check.scan, ...scan.check.garbled, ...(job?.opts.engine === "sarvam" ? scan.check.figure : [])];
+    const states = {};
+    for (const n of [...scan.check.scan, ...scan.check.garbled]) states[n] = "todo";
+    for (const n of read) states[n] = "done";
+    if (job) for (const n of wanted) if (!read.has(n)) states[n] = "wait";
+    if (rd?.phase === "read" && rd.page) states[rd.page] = "busy";
+    viewer.setReadStates(states, { done: t("read.pageDone"), busy: t("read.pageBusy"), wait: t("read.pageWait"), todo: t("read.pageTodo") });
+  }, [scan, bookId, rd?.page, rd?.phase, job?.status, job?.id]);
+  if (rd || job) {
+    const msg =
+      rd?.phase === "check"
+        ? t("read.checking", { done: rd.done, total: rd.total || "…" })
+        : rd?.phase === "read"
+          ? rd.dl != null && rd.done === 0
+            ? t("read.downloading", { pct: rd.dl })
+            : t(rd.engine === "device" ? "read.readingDevice" : "docai.reading", { done: rd.done, total: rd.total })
+          : job.status === "paused"
+            ? t("read.paused", { done: job.next || 0, total: job.total })
+            : job.status === "error"
+              ? `${t("job.status.error")}: ${job.error}`
+              : t("read.waiting");
     return (
       <div className="scan-notice glass" id="scan-notice" role="status">
         <Icon name="scan" size={16} />
         <div className="grow">
-          <strong>{scan.busy.dl != null && scan.busy.done === 0 ? t("read.downloading", { pct: scan.busy.dl }) : t(scan.busy.engine === "device" ? "read.readingDevice" : "docai.reading", { done: scan.busy.done, total: scan.busy.total })}</strong>
-          <progress max={scan.busy.total} value={scan.busy.done} />
+          <strong>{msg}</strong>
+          {rd && rd.total > 0 && <progress max={rd.total} value={rd.done} />}
+          {rd?.phase === "read" && <small className="field-hint">{t("read.keepReading")}</small>}
         </div>
-        <IconBtn className="xs" icon="x" size={15} tip={t("srch.stop")} onClick={scan.busy.stop} />
+        <div className="scan-actions">
+          {job && (job.status === "paused" || job.status === "error") ? (
+            <IconBtn className="xs" id="scan-resume" icon="play" size={15} tip={t("job.resume")} onClick={() => resumeJob(job.id)} />
+          ) : (
+            job && <IconBtn className="xs" id="scan-pause" icon="pause" size={15} tip={t("job.pause")} onClick={() => pauseJob(job.id)} />
+          )}
+          <IconBtn className="xs" id="scan-jobs" icon="layers" size={15} tip={t("read.inJobs")} onClick={() => openJobs()} />
+        </div>
       </div>
     );
+  }
+  if (!scan || scan.bookId !== bookId || !scan.check) return null;
   const left = candidates(scan.check, Object.fromEntries(scan.read.map((n) => [n, 1])));
   if (!left.length || scan.dismissed) return null;
   const figures = left.filter((n) => scan.check.figure.includes(n)).length;

@@ -4,14 +4,15 @@ import { useEffect, useState } from "react";
 import { SearchSettings } from "./Search.jsx";
 import { CAPABILITIES, CONNECTION_TYPES, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
 import { SARVAM_CHAT_MODELS, SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS, SARVAM_VOICES } from "../providers/sarvam.js";
-import { t } from "../i18n/index.js";
+import { currentLocale, t } from "../i18n/index.js";
+import { ocrLanguages } from "../reader/ocr.js";
 import { LanguagePicker } from "./LanguagePicker.jsx";
 import { host, isDesktop, platformName } from "../platform.js";
 import { storageKind, local } from "../storage/local.js";
 import { formatBytes, hue } from "../ui/dom.js";
 import { app, busy, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { useBusy, useSettings } from "./hooks.js";
-import { clearAll, exportBackup, importBackup, setPageText } from "./actions.js";
+import { clearAll, engineChoices, exportBackup, importBackup, setPageText } from "./actions.js";
 import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Field, Icon, IconBtn, LangOptions, Switch } from "./ui.jsx";
@@ -311,7 +312,51 @@ function Reading() {
       <section className="group">
         <Switch checked={r.autoContinue} onChange={(v) => set({ autoContinue: v })} label={t("listen.continue")} />
       </section>
+      <PageReading />
     </>
+  );
+}
+
+// Pages without usable text (scans, old fonts): read them when a PDF is added, and how.
+function PageReading() {
+  const [s, update] = useDraft();
+  const o = { auto: true, engine: "device", lang: "auto", ...(s.reading.pageRead || {}) };
+  const set = (patch) => update((n) => (n.reading.pageRead = { ...o, ...patch }));
+  const conn = s.connections.find((c) => c.type === "sarvam" && c.apiKey);
+  return (
+    <section className="group" id="page-read">
+      <h4>{t("read.settings")}</h4>
+      <small className="field-hint">{t("read.settingsHint")}</small>
+      <Switch checked={o.auto} onChange={(v) => set({ auto: v })} label={t("read.auto")} id="page-read-auto" />
+      <div className="choice-list" role="radiogroup" aria-label={t("read.engine")}>
+        {engineChoices(conn, 0).map((c) => (
+          <label key={c.value} className={`choice${o.engine === c.value ? " on" : ""}`} data-choice={c.value}>
+            <input type="radio" name="page-read-engine" value={c.value} checked={o.engine === c.value} onChange={() => set({ engine: c.value, chosen: true })} />
+            <span>
+              <strong>{c.label}</strong>
+              <small>{c.hint}</small>
+            </span>
+          </label>
+        ))}
+      </div>
+      {o.engine === "sarvam" && !conn && (
+        <button type="button" className="btn sm" onClick={() => app.set({ settingsSection: "providers" })}>
+          {t("docai.addKey")}
+        </button>
+      )}
+      {o.engine === "device" && (
+        <Field label={t("read.lang")} hint={t("read.langHint")}>
+          <select id="page-read-lang" value={o.lang} onChange={(e) => set({ lang: e.target.value })}>
+            <option value="auto">{t("read.langAuto")}</option>
+            {ocrLanguages(currentLocale()).map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+    </section>
   );
 }
 

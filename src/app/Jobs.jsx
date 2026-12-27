@@ -254,7 +254,7 @@ function JobList({ close }) {
                   <strong>{label(j)}</strong>
                   <small>
                     {j.bookTitle.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")}
-                    {j.opts.lang && j.kind !== "rewrite" ? ` · ${displayLang(j.opts.lang)}` : ""}
+                    {j.opts.lang && j.kind !== "rewrite" && j.kind !== "read" ? ` · ${displayLang(j.opts.lang)}` : ""}
                   </small>
                   <div className="job-bar" role="progressbar" aria-valuemin={0} aria-valuemax={j.total} aria-valuenow={j.next || 0}>
                     <span style={{ width: `${((j.next || 0) / j.total) * 100}%` }} />

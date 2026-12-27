@@ -13,7 +13,7 @@ import { explainMessages, parseJson, rewriteMessages, storyMessages, summaryMess
 import { makeNote } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
 import { app, toast } from "./store.js";
-import { STORY_STYLES, bookChanged, reloadLibrary } from "./actions.js";
+import { STORY_STYLES, bookChanged, readJob, reloadLibrary } from "./actions.js";
 
 export const JOB_KINDS = [
   ["explain", "sparkles"],
@@ -22,7 +22,10 @@ export const JOB_KINDS = [
   ["summary", "bookmark"],
   ["story", "film"],
 ];
-export const KIND_ICON = Object.fromEntries(JOB_KINDS);
+
+// "Read pages" (OCR or Document AI, see actions.js) starts when a PDF is added
+// or from the reader, not from the new-job form.
+export const KIND_ICON = { ...Object.fromEntries(JOB_KINDS), read: "scan" };
 const PER_PAGE = new Set(["explain", "translate", "rewrite"]);
 
 const S = () => app.get();
@@ -37,6 +40,7 @@ export const getJob = (id) => S().jobs.find((j) => j.id === id);
 // The work units of a job: single pages, or page ranges of `chunk` pages,
 // plus one summary of the whole range for multi-part summaries.
 export function unitsOf({ kind, from, to, opts }) {
+  if (kind === "read") return Array.from({ length: opts.pages?.length || to - from + 1 }, (_, i) => ({ from: i + 1, to: i + 1 }));
   if (PER_PAGE.has(kind)) return Array.from({ length: to - from + 1 }, (_, i) => ({ from: from + i, to: from + i }));
   const size = opts.chunk > 0 ? opts.chunk : to - from + 1;
   const units = [];
@@ -48,8 +52,10 @@ export function unitsOf({ kind, from, to, opts }) {
 export const estimate = (job) => unitsOf(job).length * (job.kind === "story" && job.opts.pictures ? 1 + job.opts.panels : 1);
 
 export async function loadJobs() {
-  const jobs = ((await local.getMeta(META)) || []).map((j) => (j.status === "running" ? { ...j, status: "paused", interrupted: true } : j));
+  // Reading pages is free and local: it simply carries on. Other jobs wait to be resumed.
+  const jobs = ((await local.getMeta(META)) || []).map((j) => (j.status === "running" ? (j.kind === "read" ? { ...j, status: "queued" } : { ...j, status: "paused", interrupted: true }) : j));
   app.set({ jobs });
+  if (jobs.some((j) => j.status === "queued")) setTimeout(pump, 1500);
 }
 
 export function createJob({ bookId, bookTitle, kind, from, to, opts }) {
@@ -62,14 +68,18 @@ export function createJob({ bookId, bookTitle, kind, from, to, opts }) {
 }
 
 let current = null; // { id, halt: null | "pause" | "cancel" }
-export const pauseJob = (id) => (current?.id === id ? (current.halt = "pause") : patch(id, { status: "paused" }));
-export const cancelJob = (id) => (current?.id === id ? (current.halt = "cancel") : patch(id, { status: "cancelled" }));
+const halt = (how) => {
+  current.halt = how;
+  current.onHalt?.();
+};
+export const pauseJob = (id) => (current?.id === id ? halt("pause") : patch(id, { status: "paused" }));
+export const cancelJob = (id) => (current?.id === id ? halt("cancel") : patch(id, { status: "cancelled" }));
 export function resumeJob(id) {
   patch(id, { status: "queued", error: null, interrupted: false });
   pump();
 }
 export function removeJob(id) {
-  if (current?.id === id) current.halt = "cancel";
+  if (current?.id === id) halt("cancel");
   app.set((s) => ({ jobs: s.jobs.filter((j) => j.id !== id) }));
   save();
 }
@@ -82,8 +92,11 @@ async function pump() {
   patch(job.id, { status: "running", error: null });
   let pages;
   try {
-    pages = await openPages(job.bookId);
-    await run(getJob(job.id), pages, current);
+    if (job.kind === "read") await readJob(getJob(job.id), current, patch);
+    else {
+      pages = await openPages(job.bookId);
+      await run(getJob(job.id), pages, current);
+    }
   } catch (e) {
     patch(job.id, { status: "error", error: e.message });
     toast(t("job.failed", { what: label(job), error: e.message }), "error");
@@ -229,11 +242,19 @@ async function doUnit(job, u, text, bookTitle, ctl) {
 }
 
 export function label(job) {
+  if (job.kind === "read") return `${t("job.kind.read")} · ${t(job.opts.engine === "sarvam" ? "read.sarvam" : "read.device")}`;
   return `${t(`job.kind.${job.kind}`)} · ${job.from === job.to ? t("job.page", { n: job.from }) : t("job.pages", { from: job.from, to: job.to })}`;
 }
 
 // What a job made, in page order, for the results view and the download.
 export async function jobResults(job) {
+  if (job.kind === "read") {
+    const pages = (await savedReading(job.bookId)).pages || {};
+    return Object.entries(pages)
+      .filter(([, p]) => p.engine === job.opts.engine || (!p.engine && job.opts.engine === "sarvam"))
+      .map(([n, p]) => ({ page: Number(n), text: p.text }))
+      .sort((a, c) => a.page - c.page);
+  }
   const b = S().book?.id === job.bookId ? S().book : await local.getBook(job.bookId);
   if (!b) return [];
   const inRange = (p) => p >= job.from && p <= job.to;

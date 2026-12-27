@@ -1541,3 +1541,12 @@ input[type="radio"]:checked { border-color: var(--accent); }
 input[type="radio"]:checked::before { transform: scale(1); }
 input[type="radio"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .choice strong { font-weight: 600; }
+
+/* Whether a page without usable text has been read (OCR / Document AI) yet. */
+.pdf-page[data-read]::before { content: attr(data-read-label); position: absolute; top: 8px; left: 8px; z-index: 4; padding: 3px 9px; border-radius: 99px; font: 600 11px/1.4 var(--font, system-ui); pointer-events: none; background: var(--surface); color: var(--muted); box-shadow: var(--shadow-s); border: 1px solid var(--line); }
+.pdf-page[data-read="busy"]::before { color: var(--accent); border-color: var(--accent); animation: read-pulse 1.4s ease-in-out infinite; }
+.pdf-page[data-read="done"]::before { color: #15803d; border-color: #86efac; }
+.pdf-page[data-read="todo"]::before { color: #b45309; border-color: #fcd34d; }
+@keyframes read-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .pdf-page[data-read="busy"]::before { animation: none; } }
+.scan-notice .scan-actions { display: flex; gap: 4px; align-items: center; }
