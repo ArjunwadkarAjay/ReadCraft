@@ -13,10 +13,11 @@ import { askMessages, libraryMessages, talkMessages, explainMessages, parseJson,
 import { makeNote, download } from "../features/knowledge.js";
 import * as search from "../search/index.js";
 import * as docai from "../reader/docai.js";
+import { OCR_LANGS, ocrLangFor } from "../reader/ocr.js";
 import { embedder } from "../search/embed.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
-import { app, confirmAsk, dismissToast, toast } from "./store.js";
+import { app, ask, confirmAsk, dismissToast, toast } from "./store.js";
 import { LANDSCAPE_PHONE, PHONE } from "./hooks.js";
 
 export const STORY_STYLES = [
@@ -639,7 +640,7 @@ async function prepareScanned(book) {
   if (S().book?.id !== book.id) return;
   viewer.setReadPages(r.pages);
   app.set({ scan: { bookId: book.id, check: r.check, read: Object.keys(r.pages).map(Number), dismissed: r.dismissed, busy: null } });
-  if (r.check && r.check.pages === viewer.numPages) return;
+  if (r.check?.v === docai.CHECK_VERSION && r.check.pages === viewer.numPages) return;
   const ctl = new AbortController();
   checking = ctl;
   const check = await viewer.checkPages({ signal: ctl.signal }).catch(() => null); // the book was closed meanwhile
@@ -661,49 +662,91 @@ export async function readWithDocAi(pages) {
   const sc = S().scan;
   if (!book || !sc || sc.bookId !== book.id) return;
   if (sc.busy) return toast(t("docai.busy"), "info");
-  const conn = sarvamConn();
-  if (!conn) {
-    if (await confirmAsk({ title: t("docai.title"), message: t("docai.needKey"), ok: t("docai.addKey") })) openSettings("providers");
-    return;
-  }
   const list = pages || docai.candidates(sc.check, readMap(sc));
   if (!list.length) return toast(t("docai.nothing"), "info");
   const check = sc.check || { scan: [], garbled: [], figure: [] };
-  const figure = list.filter((n) => check.figure.includes(n)).length;
+  const count = (k) => list.filter((n) => check[k].includes(n)).length;
+  const conn = sarvamConn();
   const cost = (list.length * docai.PRICE_PER_PAGE).toFixed(2);
-  const message = pages ? t("docai.confirmPage", { page: pages.join(", "), cost }) : t("docai.confirm", { n: list.length, scan: list.length - figure, figure, cost });
-  if (!(await confirmAsk({ title: t("docai.title"), message: `${message}\n\n${t("docai.privacy")}`, ok: t("docai.go", { n: list.length }) }))) return;
-  const bytes = await local.getFile(book.id);
-  if (!bytes) return toast(t("err.missingFile"), "error");
+  // The book's language, or Hindi for an old-font book whose language is set to English.
+  const own = ocrLangFor(prefs().sourceLang);
+  const lang = (!own || own === "eng") && count("garbled") ? "hin" : own || "eng";
+  const parts = [count("scan") && t("read.partScan", { n: count("scan") }), count("garbled") && t("read.partGarbled", { n: count("garbled") }), count("figure") && t("read.partFigure", { n: count("figure") })].filter(Boolean);
+  const answer = await ask({
+    title: t("docai.title"),
+    message: pages ? t("read.onePage", { page: pages.join(", ") }) : t("read.summary", { n: list.length, parts: parts.join(", ") }),
+    choices: [
+      { value: "device", label: t("read.device"), hint: t("read.deviceHint") },
+      { value: "sarvam", label: t("read.sarvam"), hint: conn ? t("read.sarvamHint", { cost }) : t("read.sarvamNoKey") },
+    ],
+    // Pictures and tables need Document AI; plain text pages read fine on the device.
+    choice: conn && count("figure") > list.length / 2 ? "sarvam" : "device",
+    select: { for: "device", label: t("read.lang"), options: OCR_LANGS.map(([v, l]) => [v, l]), value: lang },
+    ok: t("docai.go", { n: list.length }),
+  });
+  if (!answer) return;
+  const engine = answer.choice;
+  if (engine === "sarvam" && !conn) return openSettings("providers");
+  const bytes = engine === "sarvam" ? await local.getFile(book.id) : null;
+  if (engine === "sarvam" && !bytes) return toast(t("err.missingFile"), "error");
   const ctl = new AbortController();
-  const busy = (done) => setScan(book.id, { busy: { done, total: list.length, stop: () => ctl.abort() } });
+  const busy = (done, dl) => setScan(book.id, { busy: { done, total: list.length, dl, engine, stop: () => ctl.abort() } });
   const kind = (n) => (check.figure.includes(n) ? "figure" : check.scan.includes(n) || check.garbled.includes(n) ? "scan" : "page");
   busy(0);
   let got = 0;
+  // Each page or batch is kept as soon as it's back.
+  const onPages = async (part) => {
+    for (const n of Object.keys(part)) Object.assign(part[n], { kind: kind(Number(n)), engine });
+    got += Object.keys(part).length;
+    const next = await docai.save(book.id, { pages: { ...(await docai.saved(book.id)).pages, ...part } });
+    search.forgetText(book.id);
+    if (S().book?.id === book.id) {
+      viewer.setReadPages(next.pages);
+      fixQuotes(part);
+    }
+    setScan(book.id, { read: Object.keys(next.pages).map(Number) });
+    app.set({ searchRev: S().searchRev + 1 });
+  };
   try {
-    const res = await docai.readPages(bytes, list, {
-      conn,
-      language: docai.parseLanguage(prefs().sourceLang),
-      signal: ctl.signal,
-      onProgress: busy,
-      // Each part is kept as soon as it's back.
-      onPages: async (part) => {
-        for (const n of Object.keys(part)) part[n].kind = kind(Number(n));
-        got += Object.keys(part).length;
-        const next = await docai.save(book.id, { pages: { ...(await docai.saved(book.id)).pages, ...part } });
-        search.forgetText(book.id);
-        if (S().book?.id === book.id) viewer.setReadPages(next.pages);
-        setScan(book.id, { read: Object.keys(next.pages).map(Number) });
-        app.set({ searchRev: S().searchRev + 1 });
-      },
-    });
-    toast(res.failed.length ? t("docai.partly", { n: got, failed: res.failed.length }) : t("docai.done", { n: got }), res.failed.length ? "info" : "success");
+    let failed = [];
+    if (engine === "sarvam") {
+      ({ failed } = await docai.readPages(bytes, list, { conn, language: docai.parseLanguage(prefs().sourceLang), signal: ctl.signal, onProgress: busy, onPages }));
+    } else {
+      const { ocrPages } = await import("../reader/ocr.js");
+      await ocrPages(viewer.pdf, list, { lang: answer.select || lang, signal: ctl.signal, onProgress: busy, onPages });
+    }
+    toast(failed.length ? t("docai.partly", { n: got, failed: failed.length }) : t("docai.done", { n: got }), failed.length ? "info" : "success");
   } catch (e) {
-    if (e.name === "AbortError") {
+    if (e.name === "AbortError" || ctl.signal.aborted) {
       if (got) toast(t("docai.done", { n: got }), "success");
-    } else toast(e.message, "error");
+    } else toast(e.message || String(e), "error");
   } finally {
     setScan(book.id, { busy: null });
+  }
+}
+
+// Highlights made on a page before it was read hold the old font's nonsense:
+// take their words again from the text that was read under the same spot.
+function fixQuotes(part) {
+  let changed = false;
+  for (const note of S().book.notes) {
+    const p = part[note.page];
+    if (!p || p.kind === "figure" || !note.rects?.length || !note.quote) continue;
+    const words = p.blocks.flatMap((b) => b.words || []);
+    const inside = (w) => note.rects.some((r) => {
+      const cx = (w.box[0] + w.box[2]) / 2;
+      const cy = (w.box[1] + w.box[3]) / 2;
+      return cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h;
+    });
+    const hit = words.filter(inside);
+    if (hit.length) {
+      note.quote = hit.map((w) => w.t).join(" ");
+      changed = true;
+    }
+  }
+  if (changed) {
+    persistSoon();
+    bump();
   }
 }
 

@@ -534,7 +534,7 @@ function ScanNotice() {
       <div className="scan-notice glass" id="scan-notice" role="status">
         <Icon name="scan" size={16} />
         <div className="grow">
-          <strong>{t("docai.reading", { done: scan.busy.done, total: scan.busy.total })}</strong>
+          <strong>{scan.busy.dl != null && scan.busy.done === 0 ? t("read.downloading", { pct: scan.busy.dl }) : t(scan.busy.engine === "device" ? "read.readingDevice" : "docai.reading", { done: scan.busy.done, total: scan.busy.total })}</strong>
           <progress max={scan.busy.total} value={scan.busy.done} />
         </div>
         <IconBtn className="xs" icon="x" size={15} tip={t("srch.stop")} onClick={scan.busy.stop} />
@@ -543,11 +543,12 @@ function ScanNotice() {
   const left = candidates(scan.check, Object.fromEntries(scan.read.map((n) => [n, 1])));
   if (!left.length || scan.dismissed) return null;
   const figures = left.filter((n) => scan.check.figure.includes(n)).length;
-  const scans = left.length - figures;
+  const garbled = left.filter((n) => scan.check.garbled.includes(n)).length;
+  const scans = left.length - figures - garbled;
   return (
     <div className="scan-notice glass" id="scan-notice" role="status">
       <Icon name="scan" size={16} />
-      <p className="grow">{[scans && t("docai.noticeScan", { n: scans }), figures && t("docai.noticeFigure", { n: figures })].filter(Boolean).join(" · ")}</p>
+      <p className="grow">{[scans && t("docai.noticeScan", { n: scans }), garbled && t("docai.noticeGarbled", { n: garbled }), figures && t("docai.noticeFigure", { n: figures })].filter(Boolean).join(" · ")}</p>
       <button type="button" className="btn primary sm" id="scan-read" onClick={() => readWithDocAi()}>
         {t("docai.read")}
       </button>

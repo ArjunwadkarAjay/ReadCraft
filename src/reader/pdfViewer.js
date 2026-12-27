@@ -297,7 +297,30 @@ export class PdfViewer {
     const box = document.createElement("div");
     box.className = "read-layer";
     Object.assign(box.style, { width: `${w}px`, height: `${h}px`, left: `${(W - w) / 2}px`, top: `${(H - h) / 2}px`, transform: turn ? `rotate(${turn}deg)` : "" });
+    const measure = new OffscreenCanvas(1, 1).getContext("2d");
     for (const b of this.readPages[n].blocks) {
+      // OCR lines carry word boxes: one span per word, stretched to its width,
+      // so a selection covers exactly the words under the pointer.
+      if (b.words?.length) {
+        const line = document.createElement("div");
+        line.className = "read-line";
+        for (const [i, wd] of b.words.entries()) {
+          const [x1, y1, x2, y2] = wd.box;
+          const ww = (x2 - x1) * w;
+          const hh = (y2 - y1) * h;
+          if (ww <= 1 || hh <= 1) continue;
+          const span = document.createElement("span");
+          span.className = "read-word";
+          const size = Math.max(4, hh * 0.9);
+          measure.font = `${size}px sans-serif`;
+          const natural = measure.measureText(wd.t).width || ww;
+          Object.assign(span.style, { left: `${x1 * w}px`, top: `${y1 * h}px`, fontSize: `${size}px`, transform: `scaleX(${ww / natural})` });
+          span.textContent = wd.t + (i < b.words.length - 1 ? " " : "\n");
+          line.append(span);
+        }
+        box.append(line);
+        continue;
+      }
       if (b.box?.length !== 4 || /^\[(Picture|Photo|Chart|Diagram|Advert|Signature): /.test(b.text)) continue;
       const [x1, y1, x2, y2] = b.box;
       const bw = (x2 - x1) * w;
@@ -385,9 +408,11 @@ export class PdfViewer {
       }
       el.replaceChildren(canvas, hlLayer, textLayerEl, this.marks.makeLayer(n), this.makeAnnotLayer());
       el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
-      const textContent = await page.getTextContent();
-      await new pdfjsLib.TextLayer({ textContentSource: textContent, container: textLayerEl, viewport }).render();
-      if (this.readPages[n]?.blocks && this.readPages[n].kind !== "figure") this.addReadLayer(textLayerEl, n, viewport);
+      // A page read with OCR or Document AI because its own text was missing or
+      // unreadable: use only the text that was read, so selecting it gives real words.
+      const replaced = this.readPages[n]?.blocks && this.readPages[n].kind !== "figure";
+      if (replaced) this.addReadLayer(textLayerEl, n, viewport);
+      else await new pdfjsLib.TextLayer({ textContentSource: await page.getTextContent(), container: textLayerEl, viewport }).render();
       enableTextSelection(textLayerEl);
     } catch (e) {
       slot.rendering = false;
