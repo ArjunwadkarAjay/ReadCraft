@@ -49,10 +49,14 @@ export function Modal({ open, onClose, className = "modal", children, labelledBy
 export function AskDialog() {
   const a = useUi((s) => s.ask);
   const [value, setValue] = useState("");
+  const [choice, setChoice] = useState(null);
+  const [pick, setPick] = useState("");
   const input = useRef(null);
   useEffect(() => {
     if (!a) return;
     setValue(a.input ?? a.textarea ?? "");
+    setChoice(a.choices ? (a.choice ?? a.choices.find((c) => !c.disabled)?.value) : null);
+    setPick(a.select ? a.select.value : "");
     requestAnimationFrame(() => {
       input.current?.focus();
       if (a.input != null) input.current?.select();
@@ -61,7 +65,8 @@ export function AskDialog() {
   const done = (ok) => {
     if (!a) return;
     ui.set({ ask: null });
-    a.resolve(ok ? (a.input != null || a.textarea != null ? value.trim() : true) : null);
+    // With choices or a select the answer is { choice, select }.
+    a.resolve(ok ? (a.choices || a.select ? { choice, select: pick } : a.input != null || a.textarea != null ? value.trim() : true) : null);
   };
   return (
     <Modal open={Boolean(a)} onClose={() => done(false)} className="modal sm" id="ask-dialog" labelledBy="ask-title">
@@ -76,6 +81,31 @@ export function AskDialog() {
           <h3 id="ask-title">{a.title}</h3>
           {a.message && <p className="field-hint pre-line">{a.message}</p>}
           {a.quote && <blockquote className="source">{a.quote}</blockquote>}
+          {a.choices && (
+            <div className="choice-list" role="radiogroup" id="ask-choices">
+              {a.choices.map((c) => (
+                <label key={c.value} className={`choice${choice === c.value ? " on" : ""}${c.disabled ? " disabled" : ""}`} data-choice={c.value}>
+                  <input type="radio" name="ask-choice" value={c.value} checked={choice === c.value} disabled={c.disabled} onChange={() => setChoice(c.value)} />
+                  <span>
+                    <strong>{c.label}</strong>
+                    {c.hint && <small>{c.hint}</small>}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+          {a.select && (!a.select.for || a.select.for === choice) && (
+            <label className="ask-select">
+              <span>{a.select.label}</span>
+              <select id="ask-select" value={pick} onChange={(e) => setPick(e.target.value)}>
+                {a.select.options.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {a.input != null && <input ref={input} id="ask-input" placeholder={a.placeholder} value={value} onChange={(e) => setValue(e.target.value)} aria-label={a.title} />}
           {a.textarea != null && <textarea ref={input} id="ask-text" rows={4} value={value} onChange={(e) => setValue(e.target.value)} aria-label={a.title} />}
           <footer className="row end">

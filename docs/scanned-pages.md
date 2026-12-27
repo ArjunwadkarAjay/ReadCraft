@@ -1,10 +1,39 @@
-# Scanned pages, pictures and tables (Sarvam Document AI)
+# Pages without usable text: scans, old fonts, pictures and tables
 
 Some PDFs have pages with no usable text: scans, photographed pages, pages
 whose text comes out as gibberish (broken font encodings), and charts or
 tables that are pictures. ReadCraft can read those pages with
 [Sarvam Document AI](https://docs.sarvam.ai/doc-ai/parse/overview) (Parse,
-on Sarvam Vision), and only those pages.
+on Sarvam Vision) or for free on this device with
+[Tesseract](https://github.com/tesseract-ocr/tesseract) (through
+[tesseract.js](https://github.com/naptha/tesseract.js)), and only those pages.
+
+## Old Indian-language fonts
+
+Many Hindi, Marathi and Sanskrit PDFs were typeset with fonts made before
+Unicode (Kruti Dev, Chanakya, Walkman, DevLys, ...). They put Devanagari shapes
+on Latin character codes, so the page looks right but its text is
+`ÒU, ¡Ò,Ê ÁΣ§` or `Hkkjr ljdkj`. Every PDF reader (Acrobat, Chrome, pdf.js)
+shows such pages fine and copies them as nonsense, because there is no real
+Hindi text in the file. The fixes are a converter for that exact font, or
+reading the page as a picture (OCR). There are dozens of such fonts, each with
+its own mapping, so ReadCraft reads the page: it is detected as "old font" and
+offered for reading, and highlights made on it before are corrected from the
+text that was read.
+
+## Two ways to read
+
+| | On this device | Sarvam Document AI |
+| --- | --- | --- |
+| Cost | Free | ₹0.50 a page |
+| Privacy | Nothing leaves the device | Pages are sent to Sarvam AI |
+| Download | Engine (~4 MB) and the language model (1–10 MB), once | None |
+| Good at | Printed text in all 123 languages Tesseract reads (every major Indian script, Latin, Cyrillic, Arabic, Hebrew, CJK incl. vertical, Thai, Ethiopic, ...) | Also tables, picture descriptions, handwriting, hard scans |
+| Speed | A few seconds a page | About a minute for 20 pages |
+
+The dialog picks the device for text pages and Document AI when most pages are
+pictures or tables (if a Sarvam key is set). The language list defaults to the
+book's language, or Hindi for an old-font book whose language is English.
 
 ## When a page is sent
 
@@ -15,7 +44,7 @@ When a PDF is opened for the first time, every page is checked on this device
 | --- | --- |
 | Has proper text and no large picture | Never |
 | Has a picture but (almost) no text: a scan | Offered |
-| Has text, but it's mostly unreadable characters | Offered |
+| Has text, but it's mostly unreadable characters, or an old non-Unicode font | Offered |
 | Has text, plus a picture covering a quarter of the page or more (a chart, a photographed table, a diagram) | Offered |
 | An already-OCR'd scan (a full-page picture under plenty of text) | Never |
 
@@ -45,6 +74,5 @@ halfway keeps what was read.
 ## Not covered yet
 
 - E-books (EPUB, Kindle, comics): only PDFs are checked.
-- PDFs whose text uses an old Indian-language font (for example Kruti Dev)
-  look like proper English letters, so they aren't detected; use **Read this
-  page with Document AI** on such a page.
+- On-device reading doesn't describe pictures or keep tables as rows; use
+  Document AI for those pages.

@@ -14,6 +14,8 @@
 // Translate, search, jobs), and scanned pages get a selectable text layer.
 import { local } from "../storage/local.js";
 
+// Bumped when the page check changes, so books checked before are checked again.
+export const CHECK_VERSION = 2;
 export const PRICE_PER_PAGE = 0.5; // rupees, pay as you go (docs.sarvam.ai/doc-ai/resources/pricing)
 const PAGES_PER_JOB = 20; // Parse's limit per request
 const POLL_MS = 3000;
@@ -46,6 +48,26 @@ export async function overlay(bookId, pages) {
 const letters = (s) => (s.match(/[\p{L}\p{N}]/gu) || []).length;
 const bad = (s) => (s.match(/[\uE000-\uF8FF\uFFFD\u0000-\u0008\u000E-\u001F]/g) || []).length;
 
+// Text from an old non-Unicode font (Kruti Dev, Chanakya, Walkman, ...): the
+// PDF draws Devanagari (or another script) shapes, but the characters underneath
+// are the Latin ones those fonts put the shapes on, so it reads as "ÒU, ¡Ò,Ê" or
+// "Hkkjr ljdkj". Every reader shows such a page fine and copies it as nonsense;
+// the only general fix is reading the page as a picture (OCR).
+export function looksLegacy(text) {
+  if (/[\u0900-\u0DFF\u0600-\u06FF]/.test(text)) return false; // real Indian-language or Arabic-script text
+  const ns = text.replace(/\s/g, "");
+  if (ns.length < 40) return false;
+  // Accented Latin, Greek and symbols far beyond what any European language uses.
+  const odd = (ns.match(/[\u00A0-\u024F\u0370-\u03FF\u2000-\u22FF]/g) || []).length;
+  if (odd / ns.length > 0.2) return true;
+  // ASCII-mapped fonts: "words" without vowels, or with ; [ ] ^ & inside them.
+  const words = text.split(/\s+/).filter((w) => w.length >= 3 && /^[A-Za-z;[\]^&*~`|\\{}:'"<>=+@#%$!-]+$/.test(w) && /[A-Za-z]{2}/.test(w));
+  if (words.length < 8) return false;
+  const noVowel = words.filter((w) => !/[aeiouyAEIOUY]/.test(w)).length;
+  const inner = words.filter((w) => /[A-Za-z][;[\]^&*~`|\\{}][A-Za-z]/.test(w)).length;
+  return noVowel / words.length > 0.3 || inner / words.length > 0.15;
+}
+
 // Classify one pdf.js page. Uses its operator list (the same one drawing the
 // page builds) to find pictures and how much of the page they cover.
 export async function classifyPage(page, OPS) {
@@ -57,7 +79,7 @@ export async function classifyPage(page, OPS) {
   const pageArea = Math.abs((x1 - x0) * (y1 - y0)) || 1;
   const cover = imageCover(await page.getOperatorList(), OPS) / pageArea;
   if (L < 30) return cover > 0.15 ? "scan" : null; // a blank page or a drawing made of lines: nothing to read
-  if (nonSpace > 40 && (bad(text) / nonSpace > 0.25 || L / nonSpace < 0.45)) return "garbled";
+  if (nonSpace > 40 && (bad(text) / nonSpace > 0.25 || L / nonSpace < 0.45 || looksLegacy(text))) return "garbled";
   // An already-OCR'd scan has a full-page picture under plenty of text: fine as it is.
   if (cover >= 0.25 && !(cover > 0.85 && L >= 200)) return "figure";
   return null;
@@ -87,7 +109,7 @@ function imageCover({ fnArray, argsArray }, OPS) {
 
 // Check every page of an open pdf.js document. onProgress(done, total).
 export async function checkPages(pdf, { OPS, signal, onProgress, pause, keep } = {}) {
-  const out = { scan: [], garbled: [], figure: [], pages: pdf.numPages };
+  const out = { v: CHECK_VERSION, scan: [], garbled: [], figure: [], pages: pdf.numPages };
   for (let n = 1; n <= pdf.numPages; n++) {
     if (signal?.aborted) return null;
     const page = await pdf.getPage(n);
