@@ -16,7 +16,7 @@ import { initSettings, openSettings } from "./ui/settings.js";
 import { createLibraryView } from "./ui/libraryView.js";
 import { createStoryPlayer } from "./ui/storyPlayer.js";
 import { Visualizer } from "./ui/visualizer.js";
-import { ask, openMenu } from "./ui/dialogs.js";
+import { ask, confirmAsk, openMenu } from "./ui/dialogs.js";
 import { $, $$, busy, esc, formatBytes, md, skeleton, stripMd, toast } from "./ui/dom.js";
 
 // ================= state =================
@@ -520,11 +520,37 @@ toolbar.addEventListener("click", async (e) => {
   if (act === "story") showTab("story"), runStory(sel.text, sel.page, sel.page);
 });
 
+// ================= Page text for AI, with OCR fallback =================
+const OCR_FIX_PROMPT =
+  "You fix OCR mistakes in text from a scanned book or paper. Keep every word and the meaning. Repair broken words and line breaks, and fix obvious character errors. Do not add, translate or summarise. Output only the corrected text.";
+const wordCount = (s = "") => (s.match(/[\p{L}\p{M}\p{N}]+/gu) || []).length;
+
+// Text for the AI features. Uses the PDF's own text layer first.
+// If that is empty (a scan), it runs OCR. If OCR finds nothing, it throws a clear error
+// instead of an empty result. If OCR finds text, the user chooses between the OCR text
+// as it is and a Sarvam clean-up. The choice is kept for that page while the book is open.
+async function pageTextForAI(page) {
+  const layer = await viewer.getPageText(page);
+  if (wordCount(layer) >= 3) return layer;
+
+  if (viewer.ocrCleaned?.has(page)) return viewer.ocrCleaned.get(page);
+
+  const ocr = await viewer.getOcrText(page);
+  if (wordCount(ocr) === 0) throw new Error(t("ocr.none"));
+
+  const useSarvam = await confirmAsk({ title: t("ocr.title"), message: t("ocr.ask"), ok: t("ocr.useSarvam") });
+  const text = useSarvam ? await ai.chat([{ role: "system", content: OCR_FIX_PROMPT }, { role: "user", content: ocr }], { maxTokens: 4000 }) : ocr;
+  viewer.ocrCleaned ??= new Map();
+  viewer.ocrCleaned.set(page, text);
+  return text;
+}
+
 // ================= Explain =================
 async function runExplain(quote, page, button) {
   showResult("explain", { quote: quote || "", loading: true });
   try {
-    const pageText = await viewer.getPageText(page);
+    // A selection only exists where there is a text layer, so OCR is needed only for whole-page requests.
+    const pageText = quote ? await viewer.getPageText(page) : await pageTextForAI(page);
     const out = await busy(button, () =>
       ai.chat(explainMessages({ text: quote || pageText, context: quote ? pageText : "", level: prefs().level, lang: prefs().targetLang, bookTitle: title() })),
     );
@@ -611,7 +637,7 @@ async function runListen(text, { continuePages = prefs().autoContinue, lang = pr
   const status = $("#listen-status");
   setListening(true);
   try {
-    let speakText = text ?? (await viewer.getPageText(page));
+    let speakText = text ?? (await pageTextForAI(page));
     const source = prefs().sourceLang === "auto" ? "en-IN" : prefs().sourceLang;
     if (text == null && lang !== source) {
       const cached = state.book.translations.find((x) => x.page === page && x.lang === lang);
@@ -660,7 +686,7 @@ $("#chat-form").addEventListener("submit", async (e) => {
   const pending = log.lastElementChild;
   try {
     const answer = await ai.chat(
-      askMessages({ question: q, pageText: await viewer.getPageText(viewer.currentPage), knowledge: knowledgeAsText(state.book, { max: 3000 }), history: state.chat.slice(-6), lang: prefs().targetLang, bookTitle: title(), page: viewer.currentPage }),
+      askMessages({ question: q, pageText: await pageTextForAI(viewer.currentPage), knowledge: knowledgeAsText(state.book, { max: 3000 }), history: state.chat.slice(-6), lang: prefs().targetLang, bookTitle: title(), page: viewer.currentPage }),
     );
     state.chat.push({ role: "user", content: q }, { role: "assistant", content: answer });
     pending.classList.remove("pending");

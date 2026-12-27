@@ -144,6 +144,10 @@ export default {
   "listen.readingPage": "Page {page} · part {i} of {n}",
   "listen.readingSel": "Selection · part {i} of {n}",
   "listen.noText": "No readable text on this page (it may be a scanned image).",
+  "ocr.title": "Scanned page",
+  "ocr.ask": "This page has no text layer, so it was read with OCR and may contain mistakes. Clean it up with Sarvam AI? Cancel keeps the OCR text as it is.",
+  "ocr.useSarvam": "Clean with Sarvam",
+  "ocr.none": "No text could be found on this page, even with OCR. Check the scan quality or try another page.",
 
   // ask
   "ask.empty": "Ask anything about this page or your notes.",

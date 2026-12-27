@@ -71,6 +71,8 @@ export class PdfViewer {
     this.pdf = null;
     this.pages = [];
     this.textCache.clear();
+    this.ocrCache = new Map();
+    this.ocrCleaned = new Map();
     this.container.innerHTML = "";
   }
 
@@ -132,6 +134,28 @@ export class PdfViewer {
     const tc = await page.getTextContent();
     const text = tc.items.map((i) => i.str + (i.hasEOL ? "\n" : " ")).join("").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
     this.textCache.set(n, text);
+    return text;
+  }
+
+  // Renders one page to an offscreen canvas at a higher scale, for OCR.
+  async renderPageCanvas(n, scale = 3) {
+    const page = await this.pdf.getPage(n);
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    await page.render({ canvas, viewport }).promise;
+    return canvas;
+  }
+
+  // OCR text for a scanned page, cached per page. Returns "" if OCR finds nothing.
+  async getOcrText(n) {
+    if (!this.ocrCache) this.ocrCache = new Map();
+    if (this.ocrCache.has(n)) return this.ocrCache.get(n);
+    const { ocrCanvas } = await import("./ocr.js");
+    const canvas = await this.renderPageCanvas(n);
+    const text = await ocrCanvas(canvas);
+    this.ocrCache.set(n, text);
     return text;
   }
 
