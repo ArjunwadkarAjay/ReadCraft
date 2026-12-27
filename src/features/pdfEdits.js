@@ -56,7 +56,7 @@ function textPicture(text, { size, color, maxWidth }) {
  * bytes: the original PDF. book: { notes, marks, rotation }.
  * Returns the edited PDF's bytes.
  */
-export async function pdfWithEdits(bytes, book) {
+export async function pdfWithEdits(bytes, book, label = (n) => n.kind) {
   const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
   const pages = pdf.getPages();
   const extra = book.rotation || 0;
@@ -77,7 +77,10 @@ export async function pdfWithEdits(bytes, book) {
     const pt = (nx, ny) => [box.x + nx * W, box.y + H - ny * H];
     let sticky = 0;
     for (const h of notes.filter((x) => x.page === n)) {
-      const body = [h.quote ? `“${h.quote.trim()}”` : "", (h.note || "").trim()].filter(Boolean).join("\n\n") || h.kind;
+      // The note's type and mode first, then what it says. The original passage is
+      // not repeated, except for highlights, where it is the highlighted text.
+      const isMark = h.kind === "highlight" || h.kind === "note";
+      const body = [label(h), isMark && h.quote ? `“${h.quote.trim()}”` : "", (h.note || "").trim()].filter(Boolean).join("\n\n");
       const color = COLOR[h.kind] || COLOR.highlight;
       if (h.rects?.length) {
         const quads = [], xs = [], ys = [];
