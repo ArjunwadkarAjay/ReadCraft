@@ -4,6 +4,7 @@ import { CONNECTION_TYPES, DEVICE_ENGINES, getSettings, langName } from "../conf
 import { STT_LANGS as SARVAM_STT_LANGS, createSarvamProvider, sarvamConnection } from "./sarvam.js";
 import { createOpenAICompatibleProvider } from "./openaiCompatible.js";
 import { createHuggingFaceProvider } from "./huggingface.js";
+import { createPuterProvider, puterSignedIn } from "./puter.js";
 import { createBrowserProvider } from "./browser.js";
 import { hasKey, usable } from "./models.js";
 import { chunkText } from "./util.js";
@@ -14,6 +15,7 @@ const FACTORIES = {
   sarvam: createSarvamProvider,
   "openai-compatible": createOpenAICompatibleProvider,
   huggingface: createHuggingFaceProvider,
+  puter: createPuterProvider,
   browser: createBrowserProvider,
 };
 
@@ -53,7 +55,7 @@ export function isConfigured(capability) {
 export function isReady(capability) {
   const s = getSettings();
   const conn = s.connections.find((c) => c.id === s.routing[capability]?.connection);
-  return hasKey(conn) && isConfigured(capability);
+  return hasKey(conn) && (conn.type !== "puter" || puterSignedIn()) && isConfigured(capability);
 }
 
 export const ai = {

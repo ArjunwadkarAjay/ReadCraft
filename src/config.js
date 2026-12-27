@@ -2,6 +2,7 @@
 // (non-secret only). API keys are entered by the user and never leave the browser
 // except in requests to the provider they belong to.
 
+import { isDesktop } from "./platform.js";
 import { isProtected, isUnlocked, mergeSecrets, openSecrets, sealSecrets, splitSecrets, vaultHooks } from "./storage/vault.js";
 
 const env = import.meta.env;
@@ -37,6 +38,8 @@ export const CONNECTION_TYPES = {
   sarvam: { label: "Sarvam AI", desc: "conn.sarvam", sdk: "sarvamai", capabilities: ["chat", "translate", "tts", "ocr"], needsKey: true },
   "openai-compatible": { label: "OpenAI-compatible", desc: "conn.openai", sdk: "openai", capabilities: ["chat", "translate", "tts", "image", "ocr"], needsKey: true },
   huggingface: { label: "Hugging Face", desc: "conn.hf", sdk: "@huggingface/inference", capabilities: ["image"], needsKey: true },
+  // Website only (see providers/puter.js). signIn: an account instead of a key.
+  puter: { label: "Puter", desc: "conn.puter", sdk: "@heyputer/puter.js", capabilities: ["image"], needsKey: false, signIn: true, webOnly: true },
   browser: { label: "Browser voice", desc: "conn.browser", sdk: "Web Speech", capabilities: ["tts"], needsKey: false },
 };
 
@@ -55,6 +58,8 @@ export const DEVICE = "device";
 // What reads pages on this device, by routing.ocr.model ("" is the default).
 export const DEVICE_ENGINES = { "": "PaddleOCR", tesseract: "Tesseract" };
 
+const PUTER = { id: "puter", type: "puter", name: "Puter", apiKey: "", baseUrl: "" };
+
 function defaults() {
   const connections = [
     { id: "sarvam", type: "sarvam", name: "Sarvam AI", apiKey: "", baseUrl: env.VITE_SARVAM_BASE_URL || "" },
@@ -66,6 +71,7 @@ function defaults() {
       baseUrl: env.VITE_OPENAI_BASE_URL || "https://openrouter.ai/api/v1",
     },
     { id: "hf", type: "huggingface", name: "Hugging Face", apiKey: "", baseUrl: "https://router.huggingface.co/hf-inference/models" },
+    ...(isDesktop ? [] : [PUTER]),
     { id: "browser", type: "browser", name: "Browser voice", apiKey: "", baseUrl: "" },
   ];
   const pick = (v, fallback) => {
@@ -135,6 +141,11 @@ function migrate(s) {
   }
   // People who already set up a key or storage don't need the first-run setup.
   if (s.onboarded === undefined && (s.connections.some((c) => c.apiKey) || s.storage.target !== "local")) s.onboarded = true;
+  // Puter (free pictures) came later: offered once to settings saved before it.
+  if (!s.puterOffered && !isDesktop) {
+    if (!s.connections.some((c) => c.type === "puter")) s.connections = [...s.connections, { ...PUTER }];
+    s.puterOffered = true;
+  }
   const g = s.storage.github;
   if (g.repo && g.token && !g.method) Object.assign(g, { method: "token" });
   for (const k of ["apiKey", "clientId", "folderId"]) delete s.storage.gdrive[k];

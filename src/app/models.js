@@ -9,7 +9,7 @@ export function modelCanFix(e) {
   if (!e || e.name === "AbortError") return false;
   const status = e.status || e.statusCode;
   if (status) return status !== 401;
-  if (e.code === "bad-reply" || e.name === "SyntaxError") return true;
+  if (e.code === "bad-reply" || e.code === "signin" || e.name === "SyntaxError") return true;
   return /valid JSON|returned no image|No provider is set|no longer exists|can't do|can’t do|voice supports/i.test(e.message || "");
 }
 

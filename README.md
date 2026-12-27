@@ -57,6 +57,7 @@ Features only call `ai.chat / ai.translate / ai.speak / ai.image / ai.transcribe
 | Sarvam AI (default) | `sarvamai` | chat (`sarvam-105b` and open-weight models), translate, text-to-speech, speech-to-text, reading scanned pages (Document AI), embeddings. All in `src/providers/sarvam.js` |
 | OpenAI-compatible | `openai` (open source) | chat, translate (via LLM), text-to-speech, images, reading scanned pages (any model that sees images), embeddings: OpenAI, OpenRouter, Groq, Ollama, HF router… |
 | Hugging Face | `@huggingface/inference` | images, embeddings |
+| Puter (website only) | `@heyputer/puter.js` | images, no key: a free account with a monthly allowance |
 | Browser | Web Speech API | text-to-speech (free) |
 | On this device | `@paddleocr/paddleocr-js` (default), `tesseract.js` | reading scanned pages (free; not a connection) |
 

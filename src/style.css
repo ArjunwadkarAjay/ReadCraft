@@ -1617,3 +1617,9 @@ input[type="radio"]:focus-visible { outline: 2px solid var(--accent); outline-of
 
 .about-legal { display: flex; justify-content: center; gap: 16px; margin: 0; font-size: 0.9rem; }
 .about-legal a { color: inherit; }
+
+/* Free story pictures (Puter): sign in, or switch to it */
+.puter-box { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; margin: 0 0 4px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface-2); font-size: 0.86rem; }
+.puter-box p { flex: 1 1 200px; margin: 0; }
+.puter-box p:has(svg) { display: flex; align-items: center; gap: 6px; }
+@media (max-width: 640px) { .puter-box { grid-column: 1; } }
