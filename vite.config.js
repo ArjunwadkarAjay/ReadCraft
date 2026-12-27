@@ -33,6 +33,15 @@ export default defineConfig({
   // The sarvamai SDK peeks at process.env for a default key; give the browser an
   // empty object. Keys are entered by the user at runtime, never bundled.
   define: { "process.env": "{}" },
+  // PaddleOCR runs in its own worker (see src/reader/paddle.js and paddleStub.js).
+  // It finds the worker beside its own file, which pre-bundling would move.
+  resolve: {
+    alias: {
+      "@techstark/opencv-js": resolve(import.meta.dirname, "src/reader/paddleStub.js"),
+      "onnxruntime-web": resolve(import.meta.dirname, "src/reader/paddleStub.js"),
+    },
+  },
+  optimizeDeps: { exclude: ["@paddleocr/paddleocr-js"], include: ["@paddleocr/paddleocr-js > js-yaml", "@paddleocr/paddleocr-js > clipper-lib"] },
   build: {
     target: "es2022",
     rollupOptions: {

@@ -23,6 +23,11 @@ export function Toasts() {
         <div key={x.id} className={`toast ${x.kind}${x.leaving ? " leaving" : ""}`} role={x.kind === "error" ? "alert" : "status"} onClick={() => dismissToast(x.id)}>
           <Icon name={TOAST_ICON[x.kind] || "info"} size={18} />
           <span>{x.message}</span>
+          {x.action && (
+            <button type="button" className="btn sm toast-act" onClick={x.action.run}>
+              {x.action.label}
+            </button>
+          )}
           <button type="button" className="toast-x" aria-label={t("common.close")}>
             <Icon name="x" size={15} />
           </button>
@@ -97,7 +102,7 @@ export function AskDialog() {
               ))}
             </div>
           )}
-          {a.select && (!a.select.for || a.select.for === choice) && (
+          {a.select && (!a.select.for || a.select.for(choice || "")) && (
             <label className="ask-select">
               <span>{a.select.label}</span>
               <select id="ask-select" value={pick} onChange={(e) => setPick(e.target.value)}>

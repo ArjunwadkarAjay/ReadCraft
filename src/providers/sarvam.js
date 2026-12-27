@@ -52,12 +52,13 @@ function sarvamError(e, conn, what) {
     return new Error(`Couldn't reach ${what} (${new URL(baseOf(conn)).host}). It may be blocked by CORS or the network. The base URL in Settings → AI providers can point to your own proxy.`);
   }
   if (!status) return e;
-  if (status === 401 || status === 403) return new Error("Sarvam refused the API key. Check it in Settings → AI providers.");
-  if (status === 402) return new Error("Your Sarvam account has no credits left. Add credits at indus.sarvam.ai.");
-  if (status === 429) return new Error("Sarvam is busy (rate limit). Try again in a minute.");
+  const fail = (m) => Object.assign(new Error(m), { status });
+  if (status === 401 || status === 403) return Object.assign(new Error("Sarvam refused the API key. Check it in Settings → AI providers."), { status: 401 });
+  if (status === 402) return fail("Your Sarvam account has no credits left. Add credits at indus.sarvam.ai.");
+  if (status === 429) return fail("Sarvam is busy (rate limit). Try again in a minute.");
   const b = e.body || {};
   const msg = b.error?.message || b.message || b.detail || b.title;
-  return new Error(`${what}: ${typeof msg === "string" && msg ? msg : `HTTP ${status}`}`);
+  return fail(`${what}: ${typeof msg === "string" && msg ? msg : `HTTP ${status}`}`);
 }
 
 // The endpoints the SDK has no method for (embeddings, the list of models).

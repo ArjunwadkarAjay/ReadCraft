@@ -1,15 +1,18 @@
-// Reading pages on this device with Tesseract (tesseract.js), free and open
-// source. Used for pages whose text can't be read (scans, old non-Unicode
-// fonts); the other options, Sarvam Document AI and
-// models that see, are in docai.js.
+// Reading pages on this device, free and with open source engines: PaddleOCR
+// (paddle.js) by default, or Tesseract (tesseract.js) when it is chosen in
+// Settings → Features, for the languages PaddleOCR has no model for, and when
+// PaddleOCR can't start. Used for pages whose text can't be read (scans, old
+// non-Unicode fonts); the other options, Sarvam Document AI and models that
+// see, are in docai.js.
 //
-// The engine (about 4 MB) and each language's model (1 to 10 MB) download from
-// jsDelivr the first time and are kept by the browser (IndexedDB), so later
-// pages and books need no download. Nothing about the book leaves the device.
+// Tesseract's engine (about 4 MB) and each language's model (1 to 10 MB) come
+// from jsDelivr the first time and are kept by the browser (IndexedDB), so
+// later pages and books need no download. Nothing about the book leaves the device.
 //
 // Results have the same shape as docai.js: { text, blocks: [{ tag, box, text, words }] },
 // one block per line, each word with its own box so the text layer matches the page.
 import { pageImage } from "./pageImage.js";
+import { PADDLE_MODELS, paddleModelFor } from "./paddleModels.js";
 
 // Every language Tesseract reads (its "best" models, all served by jsDelivr):
 // Tesseract code → language tag, for names and for matching the book's language.
@@ -65,9 +68,6 @@ export function ocrLangFor(code) {
 
 const norm = (b, w, h) => [b.x0 / w, b.y0 / h, b.x1 / w, b.y1 / h];
 
-// Read pages (1-based) of an open pdf.js document. onProgress(done, total, note)
-// reports pages, and the download while the model loads; onPages({ n: result })
-// gets each page as it's read.
 // Writing system (as Tesseract's script detection names it) → languages written in it.
 const SCRIPTS = {
   Devanagari: ["hin", "mar", "san", "nep"], Bengali: ["ben", "asm"], Kannada: ["kan"], Tamil: ["tam"], Telugu: ["tel"], Malayalam: ["mal"],
@@ -83,7 +83,7 @@ const NON_LATIN = new Set(Object.values(SCRIPTS).flat());
 // needs no language model), then the language for it: the book's own if it is
 // written that way, else the main one. Many books are set to the app's default
 // language, so this is what makes "Automatic" work for, say, a Kannada scan.
-async function detectLang(pdf, pageNums, hint) {
+export async function detectLang(pdf, pageNums, hint) {
   const { createWorker } = await import("tesseract.js");
   const w = await createWorker("osd", 0, { legacyCore: true, legacyLang: true });
   const votes = {};
@@ -97,7 +97,7 @@ async function detectLang(pdf, pageNums, hint) {
     w.terminate().catch(() => {});
   }
   const script = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]?.[0];
-  if (!script) return hint || "eng";
+  if (!script) return hint ?? "eng";
   if (script === "Latin") return hint && !NON_LATIN.has(hint) ? hint : "eng";
   const langs = SCRIPTS[script];
   if (!langs) return hint || "eng";
@@ -108,10 +108,62 @@ async function detectLang(pdf, pageNums, hint) {
 // is offered to Document AI instead: wrong text is worse than none.
 export const CLEAR_ENOUGH = 55;
 
-// lang: a Tesseract code, or "auto" with hint (the book's language) to detect it.
-export async function ocrPages(pdf, pageNums, { lang = "eng", hint, signal, onProgress, onPages } = {}) {
-  const { createWorker } = await import("tesseract.js");
+// Read pages (1-based) of an open pdf.js document. onProgress(done, total, pct)
+// reports pages, and the download while a model loads; onPages({ n: result })
+// gets each page as it's read.
+// engine: "paddle" | "tesseract". lang: a Tesseract code, or "auto" with hint
+// (the book's language) to detect it. onEngine(engine): who is reading in the end.
+export async function ocrPages(pdf, pageNums, { engine = "paddle", lang = "eng", hint, signal, onProgress, onPages, onEngine } = {}) {
   if (!lang || lang === "auto") lang = await detectLang(pdf, pageNums, hint).catch(() => hint || "eng");
+  const model = engine === "paddle" && paddleModelFor(lang);
+  const out = {};
+  let left = pageNums;
+  onEngine?.(model ? "paddle" : "tesseract");
+  if (model) {
+    try {
+      await paddlePages(pdf, pageNums, { model, lang, signal, onProgress, onPages, out });
+      return out;
+    } catch (e) {
+      if (signal?.aborted || e.name === "AbortError") throw e;
+      // No network for its models, or not enough memory: Tesseract reads the rest.
+      console.warn("PaddleOCR stopped; reading with Tesseract", e);
+      left = pageNums.filter((n) => !out[n]);
+      onEngine?.("tesseract");
+    }
+  }
+  const from = pageNums.length - left.length;
+  await tesseractPages(pdf, left, { lang, signal, onProgress: (d, _, pct) => onProgress?.(from + d, pageNums.length, pct), onPages, out });
+  return out;
+}
+
+const stopped = () => new DOMException("Stopped", "AbortError");
+
+async function paddlePages(pdf, pageNums, { model, lang, signal, onProgress, onPages, out }) {
+  const { startPaddle, paddleResult } = await import("./paddle.js");
+  const reader = await startPaddle(model, { signal, onDownload: (pct) => onProgress?.(0, pageNums.length, pct) });
+  // Stopping ends the worker at once, in the middle of a page.
+  let stop;
+  const halted = new Promise((_, reject) => (stop = () => (reader.stop(), reject(stopped()))));
+  halted.catch(() => {});
+  signal?.addEventListener("abort", stop, { once: true });
+  let done = 0;
+  try {
+    for (const n of pageNums) {
+      if (signal?.aborted) throw stopped();
+      const { blob } = await pageImage(pdf, n, { longSide: 2200 });
+      const page = await Promise.race([reader.read(blob), halted]);
+      out[n] = { ...paddleResult(page, { rtl: Boolean(PADDLE_MODELS[model].rtl) }), lang, by: "paddle" };
+      await onPages?.({ [n]: out[n] });
+      onProgress?.(++done, pageNums.length);
+    }
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    reader.stop();
+  }
+}
+
+async function tesseractPages(pdf, pageNums, { lang, signal, onProgress, onPages, out }) {
+  const { createWorker } = await import("tesseract.js");
   // Latin letters and digits inside Indian-language books (numbers, English words).
   const langs = lang === "eng" ? "eng" : `${lang}+eng`;
   let done = 0;
@@ -120,15 +172,14 @@ export async function ocrPages(pdf, pageNums, { lang = "eng", hint, signal, onPr
   });
   const stop = () => worker.terminate().catch(() => {});
   signal?.addEventListener("abort", stop, { once: true });
-  const out = {};
   try {
     for (const n of pageNums) {
-      if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+      if (signal?.aborted) throw stopped();
       // About 300 dpi for an A4 page: what Tesseract reads best.
       const { blob, width, height } = await pageImage(pdf, n, { longSide: 2480 });
       const { data } = await worker.recognize(blob, {}, { blocks: true, text: false });
       out[n] = linesResult(data, width, height);
-      out[n].lang = lang;
+      Object.assign(out[n], { lang, by: "tesseract" });
       await onPages?.({ [n]: out[n] });
       onProgress?.(++done, pageNums.length);
     }
@@ -136,7 +187,6 @@ export async function ocrPages(pdf, pageNums, { lang = "eng", hint, signal, onPr
     signal?.removeEventListener("abort", stop);
     stop();
   }
-  return out;
 }
 
 export function linesResult(data, w, h) {

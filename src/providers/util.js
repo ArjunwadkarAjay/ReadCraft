@@ -72,7 +72,7 @@ export function translationPrompt(text, source, target, sourceName, targetName) 
         "You are a professional translator. Translate the user's text faithfully and naturally. " +
         "Return only the translation, no notes, no quotes.",
     },
-    { role: "user", content: `Translate from ${sourceName} (${source}) to ${targetName} (${target}):\n\n${text}` },
+    { role: "user", content: `Translate ${source === "auto" ? "" : `from ${sourceName} (${source}) `}to ${targetName} (${target}):\n\n${text}` },
   ];
 }
 

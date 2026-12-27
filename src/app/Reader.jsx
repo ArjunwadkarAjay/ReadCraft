@@ -5,11 +5,11 @@ import { LEVELS } from "../features/prompts.js";
 import { t } from "../i18n/index.js";
 import { app, ask, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { PHONE, useMedia, useSettings } from "./hooks.js";
-import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf, readWithDocAi, readUnclear, betterReader, readWithLabel, openSettings, dismissScan } from "./actions.js";
+import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf, ocrPage, readWithDocAi, readUnclear, betterReader, readWithLabel, openSettings, dismissScan } from "./actions.js";
 import { candidates } from "../reader/docai.js";
-import { hideJob, pauseJob, resumeJob } from "./jobs.js";
+import { chooseModelFor, hideJob, pauseJob, resumeJob } from "./jobs.js";
 import { openJobs } from "./Jobs.jsx";
-import { addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, stepPage, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
+import { findNote, addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, stepPage, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
 import { REWRITE_STYLES } from "../features/prompts.js";
 import { Icon, IconBtn, Markdown, LangOptions } from "./ui.jsx";
 import { AskTab, ExplainTab, KnowledgeTab, ListenTab, StoryTab, TranslateTab } from "./Tabs.jsx";
@@ -61,7 +61,7 @@ function Dock() {
                   { label: t("rotate.right"), icon: "rotateCw", action: () => rotateBook(1) },
                   { label: t("rotate.left"), icon: "rotateCcw", action: () => rotateBook(-1) },
                   { sep: true },
-                  { label: t("docai.readPage"), icon: "scan", action: () => readWithDocAi([page]) },
+                  { label: t("docai.readPage"), icon: "scan", action: () => ocrPage(page) },
                   ...(unread ? [{ label: t("docai.readAll", { n: unread }), icon: "scan", action: () => readWithDocAi() }] : []),
                   { sep: true },
                 ]),
@@ -246,7 +246,7 @@ function AnnotationCard({ stageRef }) {
   useStore((s) => s.rev); // re-render when the note changes
   const ref = useRef(null);
   const phone = useMedia(PHONE);
-  const n = annot && app.get().book?.notes.find((x) => x.id === annot.id);
+  const n = annot && findNote(annot.id);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !annot || phone) return;
@@ -280,6 +280,7 @@ function AnnotationCard({ stageRef }) {
         <small>{t("annot.page", { page: n.page })}</small>
         <IconBtn className="xs" icon="x" size={16} tip={t("common.close")} onClick={close} />
       </header>
+      {canOverlay && !n.rects?.length && <p className="field-hint">{t("annot.wholePage")}</p>}
       {n.quote && n.kind !== "note" && <blockquote className="source">{n.quote.length > 220 ? `${n.quote.slice(0, 220)}…` : n.quote}</blockquote>}
       {n.kind === "note" && n.quote && <blockquote className="source">{n.quote.length > 160 ? `${n.quote.slice(0, 160)}…` : n.quote}</blockquote>}
       <div className="annot-card-body">{n.note ? <Markdown text={n.note} /> : <p className="field-hint">{t("annot.empty")}</p>}</div>
@@ -377,7 +378,7 @@ function useSheetGestures(panelRef, handles) {
 function LangSelect({ id, value, onChange }) {
   return (
     <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-      <LangOptions />
+      <LangOptions none={t("lang.same")} />
     </select>
   );
 }
@@ -400,6 +401,7 @@ function Panel({ panelRef }) {
         <header className="panel-head" ref={head}>
           <h2 id="panel-title">{t(`tab.${tab}`)}</h2>
           <div className="panel-prefs">
+            {/* Translate has its own two, from and to (this is hidden there). */}
             <label className="chip-select" data-tip={t("tip.language")}>
               <Icon name="globe" size={16} />
               <LangSelect id="pref-lang" value={reading.targetLang} onChange={(v) => setPref("targetLang", v)} />
@@ -545,7 +547,7 @@ function ScanNotice() {
     for (const n of read) states[n] = "done";
     if (job && job.status !== "error") for (const n of wanted) if (!read.has(n)) states[n] = "wait";
     if (rd?.phase === "read" && rd.page) states[rd.page] = "busy";
-    viewer.setReadStates(states, { done: t("read.pageDone"), busy: t("read.pageBusy"), wait: t("read.pageWait"), todo: t("read.pageTodo"), unclear: t("read.pageUnclear"), "view.select": t("read.chipSelect"), "view.text": t("read.chipText") });
+    viewer.setReadStates(states, { done: t("read.chipOriginal"), busy: t("read.pageBusy"), wait: t("read.pageWait"), todo: t("read.pageTodo"), unclear: t("read.pageUnclear"), "view.text": t("read.chipText") });
   }, [scan, bookId, rd?.page, rd?.phase, job?.status, job?.id]);
   if (rd || job) {
     // Closed by the reader: the work carries on, and the Jobs button shows how it's going.
@@ -556,7 +558,7 @@ function ScanNotice() {
         : rd?.phase === "read"
           ? rd.dl != null && rd.done === 0
             ? t("read.downloading", { pct: rd.dl })
-            : t({ device: "read.readingDevice", sarvam: "docai.reading" }[rd.engine] || "read.readingWith", { done: rd.done, total: rd.total, name: rd.name })
+            : t(rd.engine === "sarvam" ? "docai.reading" : "read.readingWith", { done: rd.done, total: rd.total, name: rd.name })
           : job.status === "paused"
             ? t("read.paused", { done: job.next || 0, total: job.total })
             : job.status === "error"
@@ -570,8 +572,8 @@ function ScanNotice() {
           {rd && rd.total > 0 && <progress max={rd.total} value={rd.done} />}
           {rd?.phase === "read" && <small className="field-hint">{t("read.keepReading")}</small>}
           {job.status === "error" && (
-            <button type="button" className="link" id="scan-features" onClick={() => openSettings("features")}>
-              {t("read.change")}
+            <button type="button" className="link" id="scan-features" onClick={() => chooseModelFor(job.id)}>
+              {t("mdl.pick")}
             </button>
           )}
         </div>

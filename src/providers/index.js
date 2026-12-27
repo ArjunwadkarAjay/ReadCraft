@@ -1,12 +1,13 @@
 // The single seam between features and AI vendors. Features call `ai.*`;
 // which vendor answers is decided by Settings → Features (or VITE_* defaults).
-import { CONNECTION_TYPES, getSettings, langName } from "../config.js";
+import { CONNECTION_TYPES, DEVICE_ENGINES, getSettings, langName } from "../config.js";
 import { STT_LANGS as SARVAM_STT_LANGS, createSarvamProvider, sarvamConnection } from "./sarvam.js";
 import { createOpenAICompatibleProvider } from "./openaiCompatible.js";
 import { createHuggingFaceProvider } from "./huggingface.js";
 import { createBrowserProvider } from "./browser.js";
 import { hasKey, usable } from "./models.js";
 import { chunkText } from "./util.js";
+import { detectLanguage } from "../features/language.js";
 export { playback } from "./util.js";
 
 const FACTORIES = {
@@ -58,10 +59,15 @@ export function isReady(capability) {
 export const ai = {
   async chat(messages, { json = false, maxTokens } = {}) {
     const { provider, route } = resolve("chat");
-    return provider.chat({ messages, model: route.model, json, maxTokens });
+    const text = await provider.chat({ messages, model: route.model, json, maxTokens });
+    // Some models spend the whole reply on thinking, or refuse without a word.
+    if (!text?.trim()) throw Object.assign(new Error("The model gave an empty answer."), { code: "bad-reply" });
+    return text;
   },
 
+  // source "auto" (or none): found from the text itself.
   async translate(text, { source, target }) {
+    if (!source || source === "auto") source = detectLanguage(text) || "auto";
     if (source === target) return text;
     const { provider, route } = resolve("translate");
     const parts = chunkText(text, provider.limits.translate || 1900);
@@ -71,7 +77,9 @@ export const ai = {
   },
 
   // Returns an async iterator-like player that speaks long text chunk by chunk.
+  // lang: left out, it is found from the text.
   speak(text, { lang, onProgress } = {}) {
+    lang ||= detectLanguage(text) || "en-IN";
     let { provider, route } = resolve("tts");
     // A voice that doesn't speak this language: use the device's own voice.
     if (provider.ttsLangs && !provider.ttsLangs.includes(lang)) {
@@ -118,7 +126,7 @@ export const ai = {
 
   // Who reads pages without text (Settings → Features → Reading scanned pages),
   // or, given a job's { engine, connection, model }, who that job asked for.
-  //   engine "device"  Tesseract on this device (reader/ocr.js): no provider
+  //   engine "device"  PaddleOCR (or Tesseract, by model) on this device: reader/ocr.js, no provider
   //          "sarvam"  Sarvam Document AI: provider.readDocument
   //          "vision"  a model that sees, on any OpenAI-compatible service: provider.readImage
   // ready: whether it can run now. provider() throws when it can't.
@@ -131,8 +139,8 @@ export const ai = {
     return {
       engine,
       connection: conn?.id || null,
-      model: r.model || "",
-      name: conn?.name || "",
+      model: engine === "device" && !(r.model in DEVICE_ENGINES) ? "" : r.model || "",
+      name: conn?.name || (engine === "device" ? DEVICE_ENGINES[r.model] || DEVICE_ENGINES[""] : ""),
       ready: engine === "device" || (usable(conn) && (engine === "sarvam" || Boolean(r.model))),
       provider: () => providerFor(conn),
     };

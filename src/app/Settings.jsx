@@ -2,7 +2,7 @@
 //   Appearance · AI providers · Features · Reading · Storage & data · Desktop app · About
 import { useEffect, useState } from "react";
 import { SearchSettings } from "./Search.jsx";
-import { CAPABILITIES, CONNECTION_TYPES, DEVICE, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
+import { CAPABILITIES, CONNECTION_TYPES, DEVICE, DEVICE_ENGINES, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
 import { SARVAM_CHAT_MODELS, SARVAM_OCR_MODELS, SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS, SARVAM_VOICES } from "../providers/sarvam.js";
 import { currentLocale, t } from "../i18n/index.js";
 import { ocrLanguages } from "../reader/ocr.js";
@@ -208,7 +208,8 @@ function Providers() {
   );
 }
 
-function Features() {
+// The settings, and a way to change who runs a feature.
+export function useFeatureRoute() {
   const [s, update] = useDraft();
   const setR = (cap, patch) =>
     update((n) => {
@@ -216,6 +217,11 @@ function Features() {
       // Chosen here: reading pages by hand doesn't ask again.
       if (cap === "ocr") n.reading.pageRead = { ...n.reading.pageRead, chosen: true };
     });
+  return [s, setR];
+}
+
+function Features() {
+  const [s, setR] = useFeatureRoute();
   return (
     <div className="feature-list">
       {Object.entries(CAPABILITIES).map(([cap, meta]) => (
@@ -227,7 +233,7 @@ function Features() {
 
 // One feature: only providers that have their key (and address) can be picked;
 // the chosen one is checked once, which also brings its list of models.
-function FeatureRow({ cap, meta, s, setR }) {
+export function FeatureRow({ cap, meta, s, setR, onProviders = () => app.set({ settingsSection: "providers" }) }) {
   const r = s.routing[cap];
   const conn = s.connections.find((c) => c.id === r.connection);
   const onDevice = meta.device && !conn; // nothing to connect: runs in the app
@@ -273,15 +279,20 @@ function FeatureRow({ cap, meta, s, setR }) {
       <div className="feat-controls">
         <Field label={t("feat.provider")}>
           <select
-            value={conn?.id || (meta.device ? DEVICE : "")}
+            value={conn?.id || (meta.device ? `${DEVICE}:${r.model in DEVICE_ENGINES ? r.model : ""}` : "")}
             onChange={(e) => {
+              if (e.target.value.startsWith(`${DEVICE}:`)) return setR({ connection: DEVICE, model: e.target.value.slice(DEVICE.length + 1) });
               const connection = e.target.value || null;
               const ty = s.connections.find((c) => c.id === connection)?.type;
               setOther(false);
               setR({ connection, model: MODEL_HINTS[ty]?.[cap]?.[0] || "", ...(cap === "tts" ? { voice: VOICE_HINTS[ty]?.[0] || "" } : {}) });
             }}
           >
-            {meta.device ? <option value={DEVICE}>{t("feat.device")}</option> : <option value="">{t("feat.off")}</option>}
+            {meta.device ? Object.entries(DEVICE_ENGINES).map(([m, name]) => (
+              <option key={m} value={`${DEVICE}:${m}`}>
+                {t("read.deviceWith", { name })}
+              </option>
+            )) : <option value="">{t("feat.off")}</option>}
             {ready.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -325,13 +336,13 @@ function FeatureRow({ cap, meta, s, setR }) {
           </Field>
         )}
       </div>
-      {cap === "ocr" && <p className="feat-status">{t(onDevice ? "feat.ocr.device" : type === "sarvam" ? "feat.ocr.sarvam" : "feat.ocr.vision", { name: conn?.name })}</p>}
+      {cap === "ocr" && <p className="feat-status">{t(onDevice ? `feat.ocr.${r.model === "tesseract" ? "tesseract" : "paddle"}` : type === "sarvam" ? "feat.ocr.sarvam" : "feat.ocr.vision", { name: conn?.name })}</p>}
       {(status || !ready.length) && !onDevice && (
         <p className={`feat-status ${status?.[0] || "warn"}`} role="status">
           {status?.[0] === "ok" && <Icon name="check" size={14} />}
           <span>{status ? status[1] : t("feat.noneReady")}</span>
           {(status?.[0] === "warn" || !ready.length) && (
-            <button type="button" className="btn ghost sm" onClick={() => app.set({ settingsSection: "providers" })}>
+            <button type="button" className="btn ghost sm" onClick={onProviders}>
               {t("feat.openProviders")}
             </button>
           )}
@@ -355,7 +366,7 @@ function Reading() {
       <section className="group grid2">
         <Field label={t("reading.target")} hint={`${t("reading.targetHint")} ${t("reading.worldHint")}`}>
           <select value={r.targetLang} onChange={(e) => set({ targetLang: e.target.value })}>
-            <LangOptions />
+            <LangOptions none={t("lang.same")} />
           </select>
         </Field>
         <Field label={t("reading.source")} hint={t("reading.sourceHint")}>
@@ -393,7 +404,7 @@ function Reading() {
   );
 }
 
-// The language Tesseract reads in (Settings → Features, when pages are read on this device).
+// The language pages are read in (Settings → Features, when pages are read on this device).
 function OcrLanguage() {
   const [s, update] = useDraft();
   return (
@@ -415,7 +426,7 @@ function OcrLanguage() {
 function PageReading() {
   const [s, update] = useDraft();
   const reader = ai.pageReader();
-  const name = reader.engine === "device" ? t("read.device") : reader.engine === "sarvam" ? t("read.sarvam") : [reader.name, reader.model].filter(Boolean).join(" · ");
+  const name = reader.engine === "device" ? t("read.deviceWith", { name: reader.name }) : reader.engine === "sarvam" ? t("read.sarvam") : [reader.name, reader.model].filter(Boolean).join(" · ");
   return (
     <section className="group" id="page-read">
       <h4>{t("read.settings")}</h4>

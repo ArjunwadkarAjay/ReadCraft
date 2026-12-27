@@ -10,7 +10,7 @@ import { openJobs } from "./Jobs.jsx";
 import { openBookData } from "./BookData.jsx";
 import { Btn, Cover, Empty, Icon, IconBtn } from "./ui.jsx";
 import { loadThumb, onThumb, thumbOf } from "../features/thumbs.js";
-import { HitList, KnowledgeHub, useSearch } from "./Search.jsx";
+import { HitList, HubTabs, KnowledgeHub, useSearch } from "./Search.jsx";
 
 // Typing in the library search also looks inside books and notes.
 function InsideBooks({ query }) {
@@ -369,7 +369,7 @@ export function LibraryView({ hidden }) {
       return next;
     });
 
-  const q = query.trim().toLowerCase();
+  const q = root === "knowledge" && folder === "knowledge" ? "" : query.trim().toLowerCase();
   const items = useMemo(() => {
     const list = q ? library.itemsIn(root, { deep: true }).filter((i) => `${i.title} ${i.sub || ""}`.toLowerCase().includes(q)) : library.itemsIn(folder);
     return list.sort(sort === "name" ? (a, b) => a.title.localeCompare(b.title) : (a, b) => (b.at || 0) - (a.at || 0));
@@ -381,6 +381,8 @@ export function LibraryView({ hidden }) {
   const showHero = library.books.length === 0 && library.folders.length === 0 && folder === "library" && !q;
   const chain = [root, ...library.pathOf(folder).map((f) => f.id)];
   const r = rootMeta(root);
+  // The knowledge page searches and asks by itself (see KnowledgeHub).
+  const hub = root === "knowledge" && folder === "knowledge";
 
   return (
     <section className="view library-view" id="view-library" hidden={hidden}>
@@ -424,11 +426,12 @@ export function LibraryView({ hidden }) {
                 ))}
               </nav>
               <span className="spacer" />
-              <label className="search">
+              {hub && <HubTabs />}
+              <label className="search" hidden={hub}>
                 <Icon name="search" size={18} />
                 <input id="lib-search" type="search" placeholder={t("lib.search")} aria-label={t("lib.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
               </label>
-              <div className="seg sm" id="lib-sort">
+              <div className="seg sm" id="lib-sort" hidden={hub && items.length < 2}>
                 <button className={sort === "recent" ? "active" : ""} data-sort="recent" data-tip={t("lib.sortRecent")} aria-label={t("lib.sortRecent")} onClick={() => setSort("recent")}>
                   <Icon name="refresh" size={16} />
                 </button>
@@ -436,10 +439,10 @@ export function LibraryView({ hidden }) {
                   <span className="az">A–Z</span>
                 </button>
               </div>
-              <Btn className="ghost" id="lib-ask" icon="chat" label={t("hub.askShort")} onClick={() => (app.set({ hubTab: "ask" }), go("knowledge"))} />
+              {!hub && <Btn className="ghost" id="lib-ask" icon="chat" label={t("hub.askShort")} onClick={() => (app.set({ hubTab: "ask" }), go("knowledge"))} />}
               {root === "library" && <Btn className="primary" id="lib-add" icon="plus" label={t("lib.addBook")} onClick={() => openAdd(folder)} />}
             </header>
-            {root === "knowledge" && folder === "knowledge" && <KnowledgeHub key={app.get().hubQuery || ""} initialQuery={app.get().hubQuery || ""} />}
+            {hub && <KnowledgeHub key={app.get().hubQuery || ""} initialQuery={app.get().hubQuery || ""} />}
             <div id="lib-grid" className="lib-grid" key={`${folder}:${q}`}>
               {folders.length || items.length ? (
                 <>
@@ -450,6 +453,8 @@ export function LibraryView({ hidden }) {
                     <ItemCard key={item.key} item={item} index={i + folders.length} />
                   ))}
                 </>
+              ) : hub ? (
+                <p className="field-hint hub-none">{t("hub.none")}</p>
               ) : (
                 <Empty icon={r.icon} size={30} className="big">
                   <h3>{q ? t("lib.noMatch") : t(`lib.empty.${root}`)}</h3>

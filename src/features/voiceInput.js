@@ -24,7 +24,7 @@ function recognise({ lang, onInterim, onLevel }) {
     return { result: err, stop() {}, cancel() {} };
   }
   const r = new Recognition();
-  r.lang = lang;
+  if (lang) r.lang = lang; // else the browser's own language
   r.interimResults = true;
   r.continuous = false;
   let text = "";

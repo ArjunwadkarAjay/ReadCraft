@@ -26,7 +26,8 @@ const PHONE = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator
 const MAX_CANVAS_PIXELS = PHONE ? 5_242_880 : 16_777_216;
 const KEEP_RENDERED = PHONE ? 8 : 20;
 
-const PIN_ICON = { note: "pencil", explanation: "sparkles", translation: "languages", qa: "chat", rewrite: "wand", summary: "bookmark" };
+const PIN_ICON = { note: "pencil", explanation: "sparkles", translation: "languages", qa: "chat", rewrite: "wand", summary: "bookmark", story: "film" };
+const WHOLE_PAGE = { x: 0.04, y: 0.045, w: 0.92, h: 0.915 };
 
 // Books that aren't PDFs (EPUB, Kindle, Word, HTML, text, ...) are laid out
 // as pages FLOW_W wide at zoom 1, always the same width, so a highlight or a
@@ -68,7 +69,7 @@ export class PdfViewer {
     this.container = container;
     this.onAnnotation = onAnnotation; // (id, button element) when an icon or overlay on the page is tapped
     this.onReadChip = onReadChip; // (page, button element) when a read page's badge is tapped
-    this.pageViews = {}; // page → unset (as in the file) | "select" (read text under the picture) | "text" (read text shown)
+    this.pageViews = {}; // page → unset (the page as it is, its read text selectable) | "text" (the read text shown)
     this.onPageChange = onPageChange;
     this.onScaleChange = onScaleChange;
     this.scale = 1.25;
@@ -313,14 +314,19 @@ export class PdfViewer {
       if (b.words?.length) {
         const line = document.createElement("div");
         line.className = "read-line";
+        // Words on a level line share its top and size, so they read as a line. On a
+        // tilted one (its box is much taller than its words) each keeps its own.
+        const tallest = Math.max(...b.words.map((wd) => wd.box[3] - wd.box[1]));
+        const level = b.box?.length === 4 && b.box[3] - b.box[1] < tallest * 1.5;
         for (const [i, wd] of b.words.entries()) {
-          const [x1, y1, x2, y2] = wd.box;
+          const [x1, , x2] = wd.box;
+          const [, y1, , y2] = level ? b.box : wd.box;
           const ww = (x2 - x1) * w;
           const hh = (y2 - y1) * h;
           if (ww <= 1 || hh <= 1) continue;
           const span = document.createElement("span");
           span.className = "read-word";
-          const size = Math.max(4, hh * 0.9);
+          const size = Math.max(4, hh * (level ? 0.8 : 0.9));
           measure.font = `${size}px sans-serif`;
           const natural = measure.measureText(wd.t).width || ww;
           Object.assign(span.style, { left: `${x1 * w}px`, top: `${y1 * h}px`, fontSize: `${size}px`, transform: `scaleX(${ww / natural})` });
@@ -389,16 +395,14 @@ export class PdfViewer {
     el.append(b);
   }
 
-  // How a read page is shown in the viewer: unset (as in the file, with its own
-  // text), "select" (the read text under the picture, for selecting) or "text"
-  // (the read text shown over the page, to check it). Search, read aloud,
+  // How a read page is shown in the viewer: unset (the page as it is, with
+  // the read text under it for selecting) or "text" (the read text over the page). Search, read aloud,
   // Explain and the rest use the read text whatever the view.
   setPageView(n, view) {
-    const was = this.pageViews[n];
     if (view) this.pageViews[n] = view;
     else delete this.pageViews[n];
-    this.textCache.delete(n);
-    if (!was !== !view && this.pages[n]?.rendered) this.release(n);
+    // Pages with their own text and a picture get the read text only while it's shown.
+    if (this.readPages[n]?.kind === "figure" && this.pages[n]?.rendered) this.release(n);
     this.applyReadState(n);
   }
   resetPageViews() {
@@ -479,7 +483,7 @@ export class PdfViewer {
       this.placeChip(n);
       // A page read with OCR or Document AI because its own text was missing or
       // unreadable: use only the text that was read, so selecting it gives real words.
-      const replaced = this.readPages[n]?.blocks && this.readPages[n].kind !== "figure" && Boolean(this.pageViews[n]);
+      const replaced = this.readPages[n]?.blocks && (this.readPages[n].kind !== "figure" || this.pageViews[n] === "text");
       if (replaced) this.addReadLayer(textLayerEl, n, viewport);
       else await new pdfjsLib.TextLayer({ textContentSource: await page.getTextContent(), container: textLayerEl, viewport }).render();
       enableTextSelection(textLayerEl);
@@ -739,16 +743,23 @@ export class PdfViewer {
     const layer = slot?.el.querySelector(".annot-layer");
     if (!layer) return;
     const placed = [];
-    const nodes = [];
-    for (const h0 of this.highlights) {
-      if (h0.page !== n || !h0.rects?.length) continue;
-      const h = this.rotation ? { ...h0, rects: h0.rects.map((r) => rotRect(r, this.rotation)) } : h0;
+    const overs = [];
+    const pins = [];
+    const pin = 26 / (slot.el.offsetWidth || 600);
+    let corner = 0; // icons so far in the page's corner
+    for (let h0 of this.highlights) {
+      if (h0.page !== n) continue;
+      // About the whole page: its icon is in the top right corner, and its text covers the page.
+      const whole = !h0.rects?.length;
+      if (whole && h0.kind === "highlight") continue;
+      if (whole) h0 = { ...h0, rects: [WHOLE_PAGE] };
+      const h = this.rotation && !whole ? { ...h0, rects: h0.rects.map((r) => rotRect(r, this.rotation)) } : h0;
       const x0 = Math.min(...h.rects.map((r) => r.x)), y0 = Math.min(...h.rects.map((r) => r.y));
       const x1 = Math.max(...h.rects.map((r) => r.x + r.w)), y1 = Math.max(...h.rects.map((r) => r.y + r.h));
       if (h.overlayOn && (h.note || h.pending)) {
         const o = document.createElement("button");
         o.type = "button";
-        o.className = `annot-over kind-${h.kind}${h.pending ? " pending" : ""}`;
+        o.className = `annot-over kind-${h.kind}${h.pending ? " pending" : ""}${whole ? " whole" : ""}`;
         o.dataset.id = h.id;
         o.setAttribute("aria-label", h.kind);
         o.dataset.hint = this.peekHint?.() || "";
@@ -759,17 +770,17 @@ export class PdfViewer {
         if (!h.pending) text.innerHTML = md(h.note);
         // the passage's own line height: the overlay never gets much smaller than it
         const lineH = [...h.rects].map((r) => r.h).sort((a, b) => a - b)[Math.floor(h.rects.length / 2)] || 0.015;
-        o.dataset.line = lineH;
+        o.dataset.line = whole ? 0.02 : lineH;
         o.append(text);
-        nodes.push(o);
+        overs.push(o);
       }
       if (h.kind === "highlight") continue;
       // The icon sits at the end of the passage's first line. If another icon is
       // already there, line up beside it (or below it at the page's edge).
       const first = h.rects.reduce((a, r) => (r.y < a.y - 0.002 || (Math.abs(r.y - a.y) < 0.002 && r.x + r.w > a.x + a.w) ? r : a));
       let px = Math.min(0.96, first.x + first.w + 0.004), py = first.y + first.h / 2;
-      const pin = 26 / (slot.el.offsetWidth || 600);
-      for (let i = 0; i < 20 && placed.some(([qx, qy]) => Math.abs(qx - px) < pin && Math.abs(qy - py) < pin * 0.8); i++) {
+      if (whole) (px = 0.955 - corner++ * pin * 1.15), (py = 0.022);
+      else for (let i = 0; i < 20 && placed.some(([qx, qy]) => Math.abs(qx - px) < pin && Math.abs(qy - py) < pin * 0.8); i++) {
         if (px + pin < 0.97) px += pin;
         else (px = Math.min(0.96, first.x + first.w + 0.004)), (py += pin);
       }
@@ -782,9 +793,9 @@ export class PdfViewer {
       b.style.left = `${px * 100}%`;
       b.style.top = `${py * 100}%`;
       b.innerHTML = icon(PIN_ICON[h.kind] || "pencil", 13);
-      nodes.push(b);
+      pins.push(b);
     }
-    layer.replaceChildren(...nodes);
+    layer.replaceChildren(...overs, ...pins);
     // Fit each overlay's text inside the passage's box.
     requestAnimationFrame(() => {
       for (const o of layer.querySelectorAll(".annot-over:not(.pending):not([data-fitted])")) {
@@ -804,7 +815,8 @@ export class PdfViewer {
         }
         t.style.fontSize = `${lo}px`;
         // Still too long at the smallest size: let it grow downwards instead of clipping.
-        if (o.scrollHeight > o.clientHeight + 1) o.classList.add("grow");
+        // (A whole page scrolls instead.)
+        if (o.scrollHeight > o.clientHeight + 1 && !o.classList.contains("whole")) o.classList.add("grow");
       }
     });
   }

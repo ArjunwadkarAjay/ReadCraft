@@ -34,7 +34,7 @@ export function createOpenAICompatibleProvider(conn) {
 
     // Read a picture of a page with a model that can see. Returns its text.
     async readImage({ image, language, model, signal }) {
-      const messages = [{ role: "user", content: [{ type: "text", text: ocrPrompt(language && language !== "en-IN" ? langName(language) : "") }, { type: "image_url", image_url: { url: image } }] }];
+      const messages = [{ role: "user", content: [{ type: "text", text: ocrPrompt(language && language !== "auto" ? langName(language) : "") }, { type: "image_url", image_url: { url: image } }] }];
       const res = await client.chat.completions.create({ model, messages, max_tokens: 8000, temperature: 0 }, { signal });
       const text = stripThinking(res.choices?.[0]?.message?.content ?? "").replace(/^```\w*\n([\s\S]*?)\n?```$/, "$1").trim();
       return text === "[EMPTY]" ? "" : text;

@@ -46,12 +46,14 @@ export const CAPABILITIES = {
   translate: { label: "cap.translate", hint: "cap.translate.hint", icon: "languages" },
   tts: { label: "cap.tts", hint: "cap.tts.hint", icon: "headphones" },
   image: { label: "cap.image", hint: "cap.image.hint", icon: "image" },
-  // Works without any provider: Tesseract, on this device (see DEVICE).
+  // Works without any provider: PaddleOCR or Tesseract, on this device (see DEVICE).
   ocr: { label: "cap.ocr", hint: "cap.ocr.hint", icon: "scan", device: true },
 };
 
 // The routing value for "on this device" (features with device: true above).
 export const DEVICE = "device";
+// What reads pages on this device, by routing.ocr.model ("" is the default).
+export const DEVICE_ENGINES = { "": "PaddleOCR", tesseract: "Tesseract" };
 
 function defaults() {
   const connections = [
@@ -83,7 +85,9 @@ function defaults() {
     // Sarvam's EmbeddingGemma 2 by default; it runs once a Sarvam key is added.
     search: { meaning: "sarvam", model: "" },
     fallbackChatModel: env.VITE_OPENAI_MODEL || "openai/gpt-4o-mini",
-    reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true, pageText: "changed", pageRead: { auto: true, lang: "auto" } },
+    // targetLang "": not chosen yet. Answers are then in the language of the text (or
+    // of the question), and Translate asks. sourceLang "auto": found from the text.
+    reading: { targetLang: "", level: "simple", sourceLang: "auto", autoContinue: true, pageText: "changed", pageRead: { auto: true, lang: "auto" } },
     appearance: { mode: "light", uiLang: "en" },
     storage: {
       // The library always lives on this device first (IndexedDB, or files on desktop).
@@ -140,8 +144,14 @@ function migrate(s) {
   // option (English) while the app uses the stored code: fall back to the defaults.
   const r = s.reading || {};
   const known = (code) => LANGUAGES.some(([c]) => c === code);
-  if (!known(r.targetLang)) r.targetLang = "hi-IN";
-  if (r.sourceLang !== "auto" && !known(r.sourceLang)) r.sourceLang = "en-IN";
+  if (r.targetLang && !known(r.targetLang)) r.targetLang = "";
+  if (r.sourceLang !== "auto" && !known(r.sourceLang)) r.sourceLang = "auto";
+  // The book's language used to be English unless changed, for every book: it is
+  // found from the text now. Switched once; another language chosen by hand stays.
+  if (!r.sourceAuto) {
+    if (r.sourceLang === "en-IN") r.sourceLang = "auto";
+    r.sourceAuto = true;
+  }
   // Who reads pages without text moved from Settings → Reading to Settings → Features.
   if (r.pageRead?.engine) {
     if (r.pageRead.engine === "sarvam") {

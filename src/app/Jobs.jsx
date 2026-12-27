@@ -8,10 +8,10 @@ import { LEVELS, REWRITE_STYLES } from "../features/prompts.js";
 import { download, slugify } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
 import { app, busy, toast, useStore } from "./store.js";
-import { STORY_STYLES, displayLang, goTo, openBookById, showTab, viewer } from "./actions.js";
-import { JOB_KINDS, KIND_ICON, cancelJob, createJob, estimate, jobResults, label, pauseJob, removeJob, resultsMarkdown, resumeJob } from "./jobs.js";
+import { STORY_STYLES, displayLang, goTo, openBookById, pageTranslations, showTab, viewer } from "./actions.js";
+import { JOB_KINDS, KIND_ICON, chooseModelFor, createJob, estimate, jobResults, label, pauseJob, removeJob, resultsMarkdown, resumeJob, retryFailed, secondsLeft } from "./jobs.js";
 import { Modal } from "./Overlays.jsx";
-import { Btn, Empty, Field, Icon, IconBtn, LangOptions, Markdown, Switch } from "./ui.jsx";
+import { Btn, Empty, Field, Icon, IconBtn, LangOptions, Markdown, PanelCount, Switch } from "./ui.jsx";
 
 const CHUNKS = { summary: [1, 5, 10, 20, 0], story: [3, 5, 10, 20, 0] };
 const quiet = (p) => p?.catch?.(() => {});
@@ -23,12 +23,14 @@ export function openJobs(draft) {
 
 export function JobsButton() {
   const jobs = useStore((s) => s.jobs);
-  const running = jobs.find((j) => j.status === "running");
+  const active = jobs.filter((j) => j.status === "running");
+  const running = active[0];
   const waiting = jobs.filter((j) => j.status === "queued").length;
   const indexing = useStore((s) => s.indexing);
   if (!jobs.length && !indexing) return null;
-  const pct = running ? Math.round(((running.next || 0) / running.total) * 100) : 0;
-  const tip = running ? t("job.runningTip", { what: label(running), pct }) + (waiting ? ` · ${t("job.waiting", { n: waiting })}` : "") : t("job.title");
+  const pctOf = (j) => Math.round(((j.next || 0) / j.total) * 100);
+  const pct = running ? pctOf(running) : 0;
+  const tip = running ? active.map((j) => t("job.runningTip", { what: label(j), pct: pctOf(j) })).join(" · ") + (waiting ? ` · ${t("job.waiting", { n: waiting })}` : "") : t("job.title");
   return (
     <button type="button" className={`icon-btn jobs-btn${running ? " running" : ""}`} id="btn-jobs" style={{ "--pct": pct }} data-tip={tip} data-tip-pos="bottom" aria-label={tip} onClick={() => openJobs()}>
       <Icon name="layers" />
@@ -92,15 +94,16 @@ function NewJob({ draft = {}, close }) {
   const job = { bookId: book.id, bookTitle: book.title, kind, from, to, opts: { ...o, instruction: o.style === "custom" ? o.instruction.trim() : "" } };
   const n = estimate(job);
   const aiOk = isReady(kind === "translate" ? "translate" : "chat");
-  const ready = aiOk && !(o.style === "custom" && kind === "rewrite" && !o.instruction.trim());
+  const ready = aiOk && !(kind === "translate" && !o.lang) && !(o.style === "custom" && kind === "rewrite" && !o.instruction.trim());
   const start = () => {
     createJob(job);
     toast(t("job.started", { what: label(job) }), "success");
     app.set({ jobsOpen: { view: "list" } });
   };
   const langSelect = (k, auto = false) => (
-    <select value={o[k]} onChange={(e) => set(k, e.target.value)}>
-      <LangOptions auto={auto} />
+    <select id={`job-${k}`} value={o[k]} onChange={(e) => set(k, e.target.value)}>
+      {/* Translating needs a language; the others can answer in the book's own. */}
+      <LangOptions auto={auto} none={auto ? "" : kind !== "translate" ? t("lang.same") : o[k] ? "" : t("lang.choose")} />
     </select>
   );
   return (
@@ -195,13 +198,7 @@ function NewJob({ draft = {}, close }) {
                 </select>
               </Field>
               <Field label={t("story.panels")}>
-                <select value={o.panels} onChange={(e) => set("panels", Number(e.target.value))}>
-                  {[3, 4, 6].map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
+                <PanelCount id="job-panels" value={o.panels} onChange={(v) => set("panels", v)} />
               </Field>
             </>
           )}
@@ -211,7 +208,7 @@ function NewJob({ draft = {}, close }) {
       </div>
       <footer className="job-foot">
         <small className="field-hint" id="job-estimate">
-          {ready ? t("job.estimate", { n }) : aiOk ? t("rw.customHint") : t("talk.needsAi")}
+          {ready ? t("job.estimate", { n }) : aiOk ? t(kind === "translate" ? "lang.chooseFirst" : "rw.customHint") : t("talk.needsAi")}
         </small>
         {!aiOk ? (
           <Btn className="primary" id="job-connect" icon="sparkles" label={t("cai.pill")} onClick={() => app.set({ connectAi: { capability: kind === "translate" ? "translate" : "chat" } })} />
@@ -223,24 +220,71 @@ function NewJob({ draft = {}, close }) {
   );
 }
 
+const bookName = (j) => j.bookTitle.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "");
+
 function statusText(j) {
   const parts = [t(`job.status.${j.status}`)];
-  if (j.status !== "queued") parts.push(t("job.progress", { done: j.next || 0, total: j.total }));
+  if (j.status !== "queued" || j.next) parts.push(t("job.progress", { done: j.next || 0, total: j.total }));
+  const left = secondsLeft(j);
+  if (left != null) parts.push(left < 60 ? t("job.leftSoon") : t("job.left", { n: Math.round(left / 60) }));
+  if (j.failed?.length) parts.push(t("job.nFailed", { n: j.failed.length }));
   if (j.skipped) parts.push(t("job.noText", { n: j.skipped }));
   if (j.kept) parts.push(t("job.kept", { n: j.kept }));
   return parts.join(" · ");
 }
 
+function JobItem({ j }) {
+  const hasResults = j.kind !== "read" && (j.done > 0 || j.kept > 0);
+  return (
+    <li className={`job-item s-${j.status}`} data-id={j.id}>
+      <span className="job-icon">
+        <Icon name={KIND_ICON[j.kind]} size={18} />
+      </span>
+      <div className="job-main">
+        <strong>{label(j)}</strong>
+        <small>
+          {bookName(j)}
+          {j.opts.lang && j.kind !== "rewrite" && j.kind !== "read" ? ` · ${displayLang(j.opts.lang)}` : ""}
+        </small>
+        {j.status !== "done" && (
+          <div className="job-bar" role="progressbar" aria-valuemin={0} aria-valuemax={j.total} aria-valuenow={j.next || 0}>
+            <span style={{ width: `${((j.next || 0) / j.total) * 100}%` }} />
+          </div>
+        )}
+        <small className="job-status">{statusText(j)}</small>
+        {j.error && <small className="job-error">{j.error}</small>}
+        <div className="job-actions">
+          {hasResults && <Btn className="sm" data-act="results" icon="file" iconSize={15} label={t("job.results")} onClick={() => app.set({ jobsOpen: { view: "result", id: j.id } })} />}
+          {j.status === "error" && j.needsModel && <Btn className="sm primary" data-act="model" icon="sparkles" iconSize={15} label={t("mdl.pick")} onClick={() => chooseModelFor(j.id)} />}
+          {j.status === "error" && <Btn className="sm" data-act="resume" icon="refresh" iconSize={15} label={t("act.redo")} onClick={() => resumeJob(j.id)} />}
+          {j.status === "paused" && <Btn className="sm" data-act="resume" icon="play" iconSize={15} label={t("job.resume")} onClick={() => resumeJob(j.id)} />}
+          {(j.status === "running" || j.status === "queued") && <Btn className="sm" data-act="pause" icon="pause" iconSize={15} label={t("job.pause")} onClick={() => pauseJob(j.id)} />}
+          {j.status === "done" && j.failed?.length > 0 && <Btn className="sm" data-act="retry-failed" icon="refresh" iconSize={15} label={t("job.retryFailed", { n: j.failed.length })} onClick={() => retryFailed(j.id)} />}
+          <span className="spacer" />
+          <IconBtn className="sm" data-act="remove" icon="trash" size={17} tip={t(j.status === "running" || j.status === "queued" ? "job.stopRemove" : "job.remove")} onClick={() => removeJob(j.id)} />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+const GROUPS = [
+  ["running", ["running"]],
+  ["attention", ["error", "paused"]],
+  ["waiting", ["queued"]],
+  ["finished", ["done"]],
+];
+
 function JobList({ close }) {
   const jobs = useStore((s) => s.jobs);
   const book = useStore((s) => s.book);
   const x = useStore((s) => s.indexing); // books being made searchable by meaning
-  const finished = jobs.filter((j) => ["done", "cancelled"].includes(j.status));
+  const finished = jobs.filter((j) => j.status === "done");
   return (
     <>
       <Head title={t("job.title")} sub={t("job.sub")} close={close} />
-      <div className="job-list-wrap">
-        {book && <Btn className="primary block" id="job-new" icon="plus" label={t("job.newFor", { title: book.title.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "") })} onClick={() => openJobs({})} />}
+      <div className="job-list-wrap" id="job-list">
+        {book && <Btn className="primary block" id="job-new" icon="plus" label={t("job.newFor", { title: bookName({ bookTitle: book.title }) })} onClick={() => openJobs({})} />}
         {x && (
           <div className="job-item s-running" id="job-indexing">
             <span className="job-icon">
@@ -252,55 +296,36 @@ function JobList({ close }) {
                 <span style={{ width: `${x.total ? (x.done / x.total) * 100 : 0}%` }} />
               </div>
             </div>
-            <div className="job-actions">
-              <IconBtn className="sm" icon="x" size={17} tip={t("srch.stop")} onClick={x.stop} />
-            </div>
+            <IconBtn className="sm" icon="x" size={17} tip={t("srch.stop")} onClick={x.stop} />
           </div>
         )}
-        {!jobs.length ? !x && (
+        {!jobs.length && !x && (
           <Empty icon="layers">
             <p>{t(book ? "job.empty" : "job.emptyNoBook")}</p>
           </Empty>
-        ) : (
-          <ul className="job-list" id="job-list">
-            {jobs.map((j) => (
-              <li key={j.id} className={`job-item s-${j.status}`} data-id={j.id}>
-                <span className="job-icon">
-                  <Icon name={KIND_ICON[j.kind]} size={18} />
-                </span>
-                <div className="job-main">
-                  <strong>{label(j)}</strong>
-                  <small>
-                    {j.bookTitle.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")}
-                    {j.opts.lang && j.kind !== "rewrite" && j.kind !== "read" ? ` · ${displayLang(j.opts.lang)}` : ""}
-                  </small>
-                  <div className="job-bar" role="progressbar" aria-valuemin={0} aria-valuemax={j.total} aria-valuenow={j.next || 0}>
-                    <span style={{ width: `${((j.next || 0) / j.total) * 100}%` }} />
-                  </div>
-                  <small className="job-status">{statusText(j)}</small>
-                  {j.error && <small className="job-error">{j.error}</small>}
-                  {j.interrupted && <small className="field-hint">{t("job.interrupted")}</small>}
-                </div>
-                <div className="job-actions">
-                  {(j.status === "running" || j.status === "queued") && <IconBtn className="sm" data-act="pause" icon="pause" size={17} tip={t("job.pause")} onClick={() => pauseJob(j.id)} />}
-                  {(j.status === "paused" || j.status === "error") && <IconBtn className="sm" data-act="resume" icon="play" size={17} tip={t("job.resume")} onClick={() => resumeJob(j.id)} />}
-                  {(j.next > 0 || j.status === "done") && <IconBtn className="sm" data-act="results" icon="file" size={17} tip={t("job.results")} onClick={() => app.set({ jobsOpen: { view: "result", id: j.id } })} />}
-                  {["running", "queued", "paused", "error"].includes(j.status) ? (
-                    <IconBtn className="sm" data-act="cancel" icon="x" size={17} tip={t("job.cancel")} onClick={() => cancelJob(j.id)} />
-                  ) : (
-                    <IconBtn className="sm" data-act="remove" icon="trash" size={17} tip={t("job.remove")} onClick={() => removeJob(j.id)} />
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
         )}
-        {finished.length > 1 && (
-          <button type="button" className="btn ghost sm job-clear" onClick={() => finished.forEach((j) => removeJob(j.id))}>
-            {t("job.clearFinished")}
-          </button>
-        )}
-        <p className="field-hint">{t("job.keepOpen")}</p>
+        {GROUPS.map(([key, statuses]) => {
+          const list = jobs.filter((j) => statuses.includes(j.status));
+          if (!list.length) return null;
+          return (
+            <section key={key} className="job-group" data-group={key}>
+              <header>
+                <h3>{t(`job.group.${key}`)}</h3>
+                {key === "finished" && (
+                  <button type="button" className="btn ghost sm job-clear" onClick={() => finished.forEach((j) => removeJob(j.id))}>
+                    {t("job.clearFinished")}
+                  </button>
+                )}
+              </header>
+              <ul className="job-list">
+                {list.map((j) => (
+                  <JobItem key={j.id} j={j} />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+        {jobs.some((j) => j.status !== "done") && <p className="field-hint">{t("job.keepOpen")}</p>}
       </div>
     </>
   );
@@ -325,15 +350,15 @@ function JobResult({ id }) {
           app.set({ story: app.get().book.stories.find((s) => s.createdAt === story.createdAt) || story });
         } else if (job.kind === "translate") {
           showTab("translate");
-          const tr = app.get().book.translations.find((x) => x.page === page && x.lang === job.opts.lang);
-          if (tr) app.set({ translation: { ...tr, quote: "", cached: true, n: Date.now() } });
+          const tr = pageTranslations(app.get().book).find((x) => x.page === page && x.lang === job.opts.lang);
+          if (tr) app.set({ translation: { ...tr, cached: true, n: Date.now() } });
         } else showTab("knowledge");
         setTimeout(() => goTo(page), 150);
       }),
     );
   return (
     <>
-      <Head title={label(job)} sub={`${job.bookTitle.replace(/\.(pdf|epub|mobi|azw3?|prc|docx|fb2|x?html?|md|markdown|txt|cbz)$/i, "")} · ${statusText(job)}`} back={() => openJobs()} />
+      <Head title={label(job)} sub={`${bookName(job)} · ${statusText(job)}`} back={() => openJobs()} />
       <div className="job-results" id="job-results">
         {!items ? null : !items.length ? (
           <Empty icon="file">

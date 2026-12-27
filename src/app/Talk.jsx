@@ -7,9 +7,9 @@ import { useSettings } from "./hooks.js";
 import { listen, voiceInputAvailable } from "../features/voiceInput.js";
 import { t } from "../i18n/index.js";
 import { app, toast, useStore } from "./store.js";
-import { addNote, clearChat, connectAi, talkToBook } from "./actions.js";
+import { addNote, clearChat, connectAi, setPref as setPrefLang, talkToBook } from "./actions.js";
 import { Modal } from "./Overlays.jsx";
-import { Icon, IconBtn, LangOptions } from "./ui.jsx";
+import { ErrorBox, Icon, IconBtn, LangOptions } from "./ui.jsx";
 
 const prefKey = "readcraft.talk";
 const loadPrefs = () => ({ voice: true, keep: false, ...JSON.parse(localStorage.getItem(prefKey) || "{}") });
@@ -34,7 +34,9 @@ export function TalkDialog() {
   const talk = useStore((s) => s.talk);
   const book = useStore((s) => s.book);
   const [prefs, setPrefs] = useState(loadPrefs);
-  const [lang, setLang] = useState(() => getSettings().reading.targetLang);
+  // The same language as the rest of the reader, changed here or there.
+  const lang = getSettings().reading.targetLang;
+  const setLang = (v) => setPrefLang("targetLang", v);
   const [text, setText] = useState("");
   const [mic, setMic] = useState(null); // { level, interim }
   const [speaking, setSpeaking] = useState(false);
@@ -132,7 +134,7 @@ export function TalkDialog() {
         </div>
         <span className="spacer" />
         <select className="talk-lang" aria-label={t("talk.lang")} value={lang} onChange={(e) => setLang(e.target.value)}>
-          <LangOptions />
+          <LangOptions none={t("lang.same")} />
         </select>
         {talk.length > 0 && <IconBtn icon="trash" id="talk-clear" tip={t("ask.clear")} onClick={() => (stopVoice(), clearChat("talk"))} />}
         <IconBtn icon="x" tip={t("common.close")} onClick={close} />
@@ -156,7 +158,7 @@ export function TalkDialog() {
                   <i />
                 </p>
               ) : m.error ? (
-                <p>{m.error}</p>
+                <ErrorBox message={m.error} fix={m.fix} />
               ) : (
                 <>
                   <Ink text={m.text} animate={m.at === session.current.fresh && i === talk.length - 1} />
