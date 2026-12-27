@@ -68,7 +68,7 @@ export class PdfViewer {
     this.container = container;
     this.onAnnotation = onAnnotation; // (id, button element) when an icon or overlay on the page is tapped
     this.onReadChip = onReadChip; // (page, button element) when a read page's badge is tapped
-    this.pageViews = {}; // page → "original" (the file's own text) | "text" (the read text shown) | unset
+    this.pageViews = {}; // page → unset (as in the file) | "select" (read text under the picture) | "text" (read text shown)
     this.onPageChange = onPageChange;
     this.onScaleChange = onScaleChange;
     this.scale = 1.25;
@@ -389,15 +389,16 @@ export class PdfViewer {
     el.append(b);
   }
 
-  // How a read page is shown: unset (the page's picture, with the read text
-  // under it for selecting), "original" (the file's own text, as if never read)
-  // or "text" (the read text shown over the page, to check it).
+  // How a read page is shown in the viewer: unset (as in the file, with its own
+  // text), "select" (the read text under the picture, for selecting) or "text"
+  // (the read text shown over the page, to check it). Search, read aloud,
+  // Explain and the rest use the read text whatever the view.
   setPageView(n, view) {
     const was = this.pageViews[n];
     if (view) this.pageViews[n] = view;
     else delete this.pageViews[n];
     this.textCache.delete(n);
-    if ((was === "original") !== (view === "original") && this.pages[n]?.rendered) this.release(n);
+    if (!was !== !view && this.pages[n]?.rendered) this.release(n);
     this.applyReadState(n);
   }
   resetPageViews() {
@@ -478,7 +479,7 @@ export class PdfViewer {
       this.placeChip(n);
       // A page read with OCR or Document AI because its own text was missing or
       // unreadable: use only the text that was read, so selecting it gives real words.
-      const replaced = this.readPages[n]?.blocks && this.readPages[n].kind !== "figure" && this.pageViews[n] !== "original";
+      const replaced = this.readPages[n]?.blocks && this.readPages[n].kind !== "figure" && Boolean(this.pageViews[n]);
       if (replaced) this.addReadLayer(textLayerEl, n, viewport);
       else await new pdfjsLib.TextLayer({ textContentSource: await page.getTextContent(), container: textLayerEl, viewport }).render();
       enableTextSelection(textLayerEl);
@@ -665,7 +666,7 @@ export class PdfViewer {
 
   async getPageText(n) {
     if (this.flow) return this.flow.pages[n - 1]?.text || "";
-    if (this.readPages[n]?.text && this.pageViews[n] !== "original") return this.readPages[n].text;
+    if (this.readPages[n]?.text) return this.readPages[n].text;
     if (this.textCache.has(n)) return this.textCache.get(n);
     const page = await this.pdf.getPage(n);
     const tc = await page.getTextContent();

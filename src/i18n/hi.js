@@ -900,7 +900,7 @@ export default {
   "inst.copied": "कॉपी हो गया",
   "read.menuShow": "पृष्ठ {n}: कैसे दिखाएँ",
   "read.menuUnclear": "पृष्ठ {n} साफ़ नहीं पढ़ा जा सका",
-  "read.viewRead": "पढ़े गए पाठ के साथ पृष्ठ",
+  "read.viewRead": "पढ़ा गया पाठ चुनें",
   "read.viewReadHint": "स्कैन जैसा पृष्ठ; कॉपी, खोज और पढ़कर सुनाना पढ़े गए पाठ से होते हैं",
   "read.viewOriginal": "मूल पृष्ठ",
   "read.viewOriginalHint": "बिल्कुल फ़ाइल जैसा, उसके अपने पाठ के साथ",
@@ -910,4 +910,5 @@ export default {
   "read.pageAgainSarvam": "Sarvam से फिर पढ़ें · ₹{cost}",
   "read.chipOriginal": "मूल पृष्ठ",
   "read.chipText": "पढ़ा गया पाठ",
+  "read.chipSelect": "पढ़ा गया पाठ चुनने योग्य",
 };

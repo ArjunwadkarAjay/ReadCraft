@@ -861,8 +861,8 @@ function readPageMenu(n, anchor) {
     ? [{ header: t("read.menuUnclear", { n }) }]
     : [
         { header: t("read.menuShow", { n }) },
-        { icon: view === "" ? "check" : "scan", active: view === "", label: t("read.viewRead"), action: pick("") },
-        { icon: view === "original" ? "check" : "file", active: view === "original", label: t("read.viewOriginal"), action: pick("original") },
+        { icon: view === "" ? "check" : "file", active: view === "", label: t("read.viewOriginal"), action: pick("") },
+        { icon: view === "select" ? "check" : "scan", active: view === "select", label: t("read.viewRead"), action: pick("select") },
         { icon: view === "text" ? "check" : "eye", active: view === "text", label: t("read.viewText"), action: pick("text") },
         { sep: true },
       ];

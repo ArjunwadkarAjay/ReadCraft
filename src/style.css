@@ -1577,7 +1577,7 @@ input[type="radio"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .pdf-page > .read-chip[data-state="unclear"] { color: #b45309; border-color: #fcd34d; }
 .pdf-page > .read-chip:hover { filter: brightness(0.97); box-shadow: var(--shadow-m, var(--shadow-s)); }
 .pdf-page > .read-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pdf-page[data-view="original"] > .read-chip { color: var(--ink-2); border-color: var(--line-2); }
+.pdf-page[data-view="select"] > .read-chip { color: var(--accent); border-color: var(--accent); }
 /* "Show the read text": the read words drawn over a pale sheet, where they were found */
 .pdf-page[data-view="text"] .textLayer .read-layer { background: rgba(255, 255, 255, 0.9); }
 .pdf-page[data-view="text"] .textLayer .read-word, .pdf-page[data-view="text"] .textLayer .read-block { color: #111; }

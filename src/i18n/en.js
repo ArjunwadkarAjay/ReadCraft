@@ -918,7 +918,7 @@ export default {
   "inst.copied": "Copied",
   "read.menuShow": "Page {n}: how to show it",
   "read.menuUnclear": "Page {n} couldn't be read clearly",
-  "read.viewRead": "Page with read text",
+  "read.viewRead": "Select the read text",
   "read.viewReadHint": "The page as scanned; copying, search and read aloud use the text that was read",
   "read.viewOriginal": "Original page",
   "read.viewOriginalHint": "Exactly as in the file, with its own text",
@@ -928,4 +928,5 @@ export default {
   "read.pageAgainSarvam": "Read again with Sarvam · ₹{cost}",
   "read.chipOriginal": "Original page",
   "read.chipText": "Read text shown",
+  "read.chipSelect": "Read text selectable",
 };

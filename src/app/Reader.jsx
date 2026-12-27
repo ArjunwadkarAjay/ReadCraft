@@ -545,7 +545,7 @@ function ScanNotice() {
     for (const n of read) states[n] = "done";
     if (job) for (const n of wanted) if (!read.has(n)) states[n] = "wait";
     if (rd?.phase === "read" && rd.page) states[rd.page] = "busy";
-    viewer.setReadStates(states, { done: t("read.pageDone"), busy: t("read.pageBusy"), wait: t("read.pageWait"), todo: t("read.pageTodo"), unclear: t("read.pageUnclear"), "view.original": t("read.chipOriginal"), "view.text": t("read.chipText") });
+    viewer.setReadStates(states, { done: t("read.pageDone"), busy: t("read.pageBusy"), wait: t("read.pageWait"), todo: t("read.pageTodo"), unclear: t("read.pageUnclear"), "view.select": t("read.chipSelect"), "view.text": t("read.chipText") });
   }, [scan, bookId, rd?.page, rd?.phase, job?.status, job?.id]);
   if (rd || job) {
     const msg =
