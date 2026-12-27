@@ -1,6 +1,7 @@
 // pdf.js viewer: continuous pages, lazy rendering, selectable text layer and
 // a highlight overlay layer that our features draw on.
 import * as pdfjsLib from "pdfjs-dist";
+import { pdfOptions } from "./pdfjsAssets.js";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "pdfjs-dist/web/pdf_viewer.css";
 import { icon } from "../ui/icons.js";
@@ -43,12 +44,12 @@ export async function loadBookText(bytes, format = "pdf") {
 }
 
 // A PDF opened without showing it, and pdf.js's drawing operators (for docai.js).
-export const openPdfDoc = (bytes) => pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+export const openPdfDoc = (bytes) => pdfjsLib.getDocument(pdfOptions(bytes)).promise;
 export const PDF_OPS = pdfjsLib.OPS;
 
 // Page text from a PDF without showing it (used by jobs that run in the background).
 export async function loadPdfText(bytes) {
-  const task = pdfjsLib.getDocument({ data: bytes.slice() });
+  const task = pdfjsLib.getDocument(pdfOptions(bytes));
   const pdf = await task.promise;
   return {
     numPages: pdf.numPages,
@@ -176,7 +177,7 @@ export class PdfViewer {
     this.format = format;
     if (format !== "pdf") return this.openFlow(bytes, format);
     this.rotation = rotation;
-    this.task = pdfjsLib.getDocument({ data: bytes.slice() });
+    this.task = pdfjsLib.getDocument(pdfOptions(bytes));
     this.pdf = await this.task.promise;
     const first = await this.pdf.getPage(1);
     const vp1 = first.getViewport({ scale: 1, rotation: this.rot(first) });

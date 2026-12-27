@@ -1550,3 +1550,4 @@ input[type="radio"]:focus-visible { outline: 2px solid var(--accent); outline-of
 @keyframes read-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .pdf-page[data-read="busy"]::before { animation: none; } }
 .scan-notice .scan-actions { display: flex; gap: 4px; align-items: center; }
+.pdf-page[data-read="unclear"]::before { color: #b45309; border-color: #fcd34d; }

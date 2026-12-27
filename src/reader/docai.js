@@ -13,6 +13,7 @@
 // The page text is used everywhere the book's text is used (Ask, Talk, Explain,
 // Translate, search, jobs), and scanned pages get a selectable text layer.
 import { local } from "../storage/local.js";
+import { pdfOptions } from "./pdfjsAssets.js";
 
 // Bumped when the page check changes, so books checked before are checked again.
 export const CHECK_VERSION = 2;
@@ -212,7 +213,7 @@ async function pagesFile(bytes, pageNums) {
 async function pagesZip(bytes, pageNums) {
   const pdfjsLib = await import("pdfjs-dist");
   const { zipSync } = await import("fflate");
-  const task = pdfjsLib.getDocument({ data: bytes.slice() });
+  const task = pdfjsLib.getDocument(pdfOptions(bytes));
   try {
     const pdf = await task.promise;
     const files = {};

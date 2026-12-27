@@ -13,6 +13,7 @@
 // Both rankings are merged (reciprocal rank fusion), so a passage that matches
 // the words and the meaning comes first.
 import { local } from "../storage/local.js";
+import { pdfOptions } from "../reader/pdfjsAssets.js";
 import { detectFormat } from "../formats/index.js";
 import { embedder, normalize } from "./embed.js";
 import { overlay } from "../reader/docai.js";
@@ -83,7 +84,7 @@ async function extract(bytes, book, onProgress) {
     return flow.pages.map((p) => p.text || "");
   }
   const pdfjsLib = await import("pdfjs-dist");
-  const task = pdfjsLib.getDocument({ data: bytes.slice() });
+  const task = pdfjsLib.getDocument(pdfOptions(bytes));
   try {
     const pdf = await task.promise;
     const out = [];
