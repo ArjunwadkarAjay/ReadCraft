@@ -3,7 +3,8 @@ import "../style.css";
 import "./landing.css";
 import { getSettings } from "../config.js";
 import { applyTheme } from "../ui/theme.js";
-import { hydrateIcons } from "../ui/icons.js";
+import { hydrateIcons, icon } from "../ui/icons.js";
+import { INSTALL_CMDS } from "../installSteps.js";
 
 hydrateIcons();
 applyTheme(getSettings().appearance);
@@ -34,4 +35,18 @@ document.querySelectorAll(".l-section, .l-final").forEach((s) => io.observe(s));
     step.classList.add("mine");
     step.parentElement.prepend(step);
   }
+}
+
+// First-time steps: the commands (shared with the app's Settings), each with a Copy button.
+for (const box of document.querySelectorAll(".l-cmd[data-cmd]")) {
+  const cmd = INSTALL_CMDS[box.dataset.cmd];
+  const code = document.createElement("code");
+  code.textContent = cmd;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "l-copy";
+  const label = (done) => (btn.innerHTML = `${icon(done ? "check" : "copy", 14)}<span>${done ? "Copied" : "Copy"}</span>`);
+  label(false);
+  btn.addEventListener("click", () => navigator.clipboard?.writeText(cmd).then(() => (label(true), setTimeout(() => label(false), 1500))));
+  box.append(code, btn);
 }

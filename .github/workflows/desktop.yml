@@ -151,13 +151,36 @@ jobs:
             echo "| macOS, Intel | ReadCraft-mac-x64.dmg |"
             echo "| Linux | ReadCraft-linux-x86_64.AppImage, or ReadCraft-linux-amd64.deb for Debian and Ubuntu |"
             echo
-            echo "**First open on macOS:** open the app once, choose *Done*, then go to"
-            echo "*System Settings → Privacy & Security* and choose *Open Anyway* next to ReadCraft."
-            echo "(The app isn't notarised by Apple yet.)"
+            echo "### First time you open it"
             echo
-            echo "**Windows:** if SmartScreen appears, choose *More info → Run anyway*."
+            echo "ReadCraft isn't signed by Apple or Microsoft yet, so your computer asks once."
             echo
-            echo "**Linux:** make the AppImage executable (\`chmod +x\`) and run it; on Ubuntu 22.04+ install \`libfuse2\` first (\`libfuse2t64\` on 24.04)."
+            echo "**macOS:** drag ReadCraft into Applications, then run this once in Terminal:"
+            echo
+            echo '```bash'
+            echo 'xattr -dr com.apple.quarantine /Applications/ReadCraft.app'
+            echo '```'
+            echo
+            echo "Without Terminal: open the app, choose *Done*, then *System Settings → Privacy & Security → Open Anyway*."
+            echo
+            echo "**Windows:** if *Windows protected your PC* appears, choose *More info → Run anyway*. Or unblock it first in PowerShell:"
+            echo
+            echo '```powershell'
+            echo 'Unblock-File "$env:USERPROFILE\Downloads\ReadCraft-win-x64.exe"'
+            echo '```'
+            echo
+            echo "**Linux (AppImage):** install FUSE once (\`libfuse2\` on Ubuntu 22.04 or older), then run it:"
+            echo
+            echo '```bash'
+            echo 'sudo apt install libfuse2t64'
+            echo 'chmod +x ~/Downloads/ReadCraft-linux-x86_64.AppImage && ~/Downloads/ReadCraft-linux-x86_64.AppImage'
+            echo '```'
+            echo
+            echo "**Linux (.deb):**"
+            echo
+            echo '```bash'
+            echo 'sudo apt install ~/Downloads/ReadCraft-linux-amd64.deb'
+            echo '```'
           } > notes.md
           gh release create "$tag" installers/* \
             --repo "$GITHUB_REPOSITORY" \

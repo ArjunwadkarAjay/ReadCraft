@@ -66,8 +66,65 @@ const norm = (b, w, h) => [b.x0 / w, b.y0 / h, b.x1 / w, b.y1 / h];
 // Read pages (1-based) of an open pdf.js document. onProgress(done, total, note)
 // reports pages, and the download while the model loads; onPages({ n: result })
 // gets each page as it's read.
-export async function ocrPages(pdf, pageNums, { lang = "eng", signal, onProgress, onPages } = {}) {
+// Writing system (as Tesseract's script detection names it) → languages written in it.
+const SCRIPTS = {
+  Devanagari: ["hin", "mar", "san", "nep"], Bengali: ["ben", "asm"], Kannada: ["kan"], Tamil: ["tam"], Telugu: ["tel"], Malayalam: ["mal"],
+  Gujarati: ["guj"], Gurmukhi: ["pan"], Oriya: ["ori"], Sinhala: ["sin"], Arabic: ["ara", "urd", "fas", "pus", "snd", "uig"],
+  Cyrillic: ["rus", "ukr", "bul", "srp", "mkd", "bel", "kaz", "kir", "mon", "tgk", "tat"], Greek: ["ell", "grc"], Hebrew: ["heb", "yid"],
+  Han: ["chi_sim", "chi_tra"], HanS: ["chi_sim"], HanT: ["chi_tra"], Japanese: ["jpn"], Hangul: ["kor"], Thai: ["tha"], Lao: ["lao"],
+  Khmer: ["khm"], Myanmar: ["mya"], Tibetan: ["bod", "dzo"], Ethiopic: ["amh", "tir"], Georgian: ["kat"], Armenian: ["hye"],
+  Syriac: ["syr"], Thaana: ["div"], Cherokee: ["chr"], Canadian_Aboriginal: ["iku"],
+};
+const NON_LATIN = new Set(Object.values(SCRIPTS).flat());
+
+// Find which writing system pages are in (Tesseract's script detection, which
+// needs no language model), then the language for it: the book's own if it is
+// written that way, else the main one. Many books are set to the app's default
+// language, so this is what makes "Automatic" work for, say, a Kannada scan.
+async function detectLang(pdf, pageNums, hint) {
   const { createWorker } = await import("tesseract.js");
+  const w = await createWorker("osd", 0, { legacyCore: true, legacyLang: true });
+  const votes = {};
+  try {
+    for (const n of pageNums.slice(0, 3)) {
+      const { blob } = await renderPage(pdf, n, 1600);
+      const { data } = await w.detect(blob).catch(() => ({ data: {} }));
+      if (data.script) votes[data.script] = (votes[data.script] || 0) + (data.script_confidence || 1);
+    }
+  } finally {
+    w.terminate().catch(() => {});
+  }
+  const script = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (!script) return hint || "eng";
+  if (script === "Latin") return hint && !NON_LATIN.has(hint) ? hint : "eng";
+  const langs = SCRIPTS[script];
+  if (!langs) return hint || "eng";
+  return langs.includes(hint) ? hint : langs[0];
+}
+
+async function renderPage(pdf, n, longSide) {
+  const page = await pdf.getPage(n);
+  const vp1 = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: Math.min(4, longSide / Math.max(vp1.width, vp1.height)) });
+  const canvas = new OffscreenCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvas, viewport }).promise;
+  const blob = await canvas.convertToBlob({ type: "image/png" });
+  const { width, height } = canvas;
+  canvas.width = canvas.height = 0;
+  return { blob, width, height };
+}
+
+// A page read this badly (or with nothing found on it) keeps its own text and
+// is offered to Document AI instead: wrong text is worse than none.
+export const CLEAR_ENOUGH = 55;
+
+// lang: a Tesseract code, or "auto" with hint (the book's language) to detect it.
+export async function ocrPages(pdf, pageNums, { lang = "eng", hint, signal, onProgress, onPages } = {}) {
+  const { createWorker } = await import("tesseract.js");
+  if (!lang || lang === "auto") lang = await detectLang(pdf, pageNums, hint).catch(() => hint || "eng");
   // Latin letters and digits inside Indian-language books (numbers, English words).
   const langs = lang === "eng" ? "eng" : `${lang}+eng`;
   let done = 0;
@@ -80,19 +137,11 @@ export async function ocrPages(pdf, pageNums, { lang = "eng", signal, onProgress
   try {
     for (const n of pageNums) {
       if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
-      const page = await pdf.getPage(n);
-      const vp1 = page.getViewport({ scale: 1 });
       // About 300 dpi for an A4 page: what Tesseract reads best.
-      const viewport = page.getViewport({ scale: Math.min(4, 2480 / Math.max(vp1.width, vp1.height)) });
-      const canvas = new OffscreenCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvas, viewport }).promise;
-      const image = await canvas.convertToBlob({ type: "image/png" });
-      const { data } = await worker.recognize(image, {}, { blocks: true, text: false });
-      out[n] = linesResult(data, canvas.width, canvas.height);
-      canvas.width = canvas.height = 0;
+      const { blob, width, height } = await renderPage(pdf, n, 2480);
+      const { data } = await worker.recognize(blob, {}, { blocks: true, text: false });
+      out[n] = linesResult(data, width, height);
+      out[n].lang = lang;
       await onPages?.({ [n]: out[n] });
       onProgress?.(++done, pageNums.length);
     }
@@ -106,6 +155,8 @@ export async function ocrPages(pdf, pageNums, { lang = "eng", signal, onProgress
 export function linesResult(data, w, h) {
   const blocks = [];
   const paras = [];
+  const all = (data.blocks || []).flatMap((b) => (b.paragraphs || []).flatMap((p) => (p.lines || []).flatMap((l) => l.words || []))).filter((x) => x.text.trim());
+  const conf = all.length ? all.reduce((a, x) => a + x.confidence, 0) / all.length : 0;
   for (const block of data.blocks || []) {
     for (const p of block.paragraphs || []) {
       const lines = [];
@@ -120,5 +171,8 @@ export function linesResult(data, w, h) {
       if (lines.length) paras.push(lines.join(" ").replace(/(\p{L})- (\p{L})/gu, "$1$2"));
     }
   }
-  return { text: paras.join("\n\n"), blocks };
+  const text = paras.join("\n\n");
+  // Too few words or too unsure: not clear enough to use (see CLEAR_ENOUGH).
+  if (all.length < 3 || conf < CLEAR_ENOUGH) return { unclear: true, conf: Math.round(conf), text: "", blocks: [] };
+  return { text, blocks, conf: Math.round(conf) };
 }

@@ -3,6 +3,7 @@
 // (meta "thumb-<id>", encrypted like everything else when a passphrase is set),
 // and never synced: any device can remake them from the book.
 import { local } from "../storage/local.js";
+import { pdfOptions } from "../reader/pdfjsAssets.js";
 import { detectFormat } from "../formats/index.js";
 
 const W = 360; // px, enough for a sharp card on a 2x screen
@@ -61,7 +62,7 @@ async function makeThumb(bytes, book) {
 
 async function pdfThumb(bytes, rotation) {
   const pdfjsLib = await import("pdfjs-dist");
-  const task = pdfjsLib.getDocument({ data: bytes.slice() });
+  const task = pdfjsLib.getDocument(pdfOptions(bytes));
   const pdf = await task.promise;
   try {
     const page = await pdf.getPage(1);

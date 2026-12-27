@@ -1,6 +1,7 @@
 // pdf.js viewer: continuous pages, lazy rendering, selectable text layer and
 // a highlight overlay layer that our features draw on.
 import * as pdfjsLib from "pdfjs-dist";
+import { pdfOptions } from "./pdfjsAssets.js";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "pdfjs-dist/web/pdf_viewer.css";
 import { icon } from "../ui/icons.js";
@@ -43,12 +44,12 @@ export async function loadBookText(bytes, format = "pdf") {
 }
 
 // A PDF opened without showing it, and pdf.js's drawing operators (for docai.js).
-export const openPdfDoc = (bytes) => pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+export const openPdfDoc = (bytes) => pdfjsLib.getDocument(pdfOptions(bytes)).promise;
 export const PDF_OPS = pdfjsLib.OPS;
 
 // Page text from a PDF without showing it (used by jobs that run in the background).
 export async function loadPdfText(bytes) {
-  const task = pdfjsLib.getDocument({ data: bytes.slice() });
+  const task = pdfjsLib.getDocument(pdfOptions(bytes));
   const pdf = await task.promise;
   return {
     numPages: pdf.numPages,
@@ -61,11 +62,13 @@ export async function loadPdfText(bytes) {
 }
 
 export class PdfViewer {
-  constructor(container, { onPageChange, onScaleChange, onAnnotation, peekHint, onMarks } = {}) {
+  constructor(container, { onPageChange, onScaleChange, onAnnotation, peekHint, onMarks, onReadChip } = {}) {
     this.onMarks = onMarks; // ({ op: "add"|"update"|"remove", mark }) when the reader draws or types
     this.peekHint = peekHint; // () => text shown on hovering an overlay
     this.container = container;
     this.onAnnotation = onAnnotation; // (id, button element) when an icon or overlay on the page is tapped
+    this.onReadChip = onReadChip; // (page, button element) when a read page's badge is tapped
+    this.pageViews = {}; // page → unset (as in the file) | "select" (read text under the picture) | "text" (read text shown)
     this.onPageChange = onPageChange;
     this.onScaleChange = onScaleChange;
     this.scale = 1.25;
@@ -176,7 +179,7 @@ export class PdfViewer {
     this.format = format;
     if (format !== "pdf") return this.openFlow(bytes, format);
     this.rotation = rotation;
-    this.task = pdfjsLib.getDocument({ data: bytes.slice() });
+    this.task = pdfjsLib.getDocument(pdfOptions(bytes));
     this.pdf = await this.task.promise;
     const first = await this.pdf.getPage(1);
     const vp1 = first.getViewport({ scale: 1, rotation: this.rot(first) });
@@ -274,6 +277,7 @@ export class PdfViewer {
     this.pages = [];
     this.textCache.clear();
     this.readPages = {};
+    this.pageViews = {};
     this.container.innerHTML = "";
   }
 
@@ -360,6 +364,45 @@ export class PdfViewer {
       delete el.dataset.read;
       delete el.dataset.readLabel;
     }
+    if (this.pageViews[n]) el.dataset.view = this.pageViews[n];
+    else delete el.dataset.view;
+    this.placeChip(n);
+  }
+
+  // Read pages (and pages that couldn't be read) get a badge that opens a menu:
+  // see the original page, show the read text, or read it again.
+  placeChip(n) {
+    const el = this.pages[n]?.el;
+    if (!el) return;
+    el.querySelector(":scope > .read-chip")?.remove();
+    const st = el.dataset.read;
+    if (!this.onReadChip || (st !== "done" && st !== "unclear")) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "read-chip";
+    b.dataset.state = st;
+    const view = this.pageViews[n];
+    b.textContent = `${(view && this.readLabels?.[`view.${view}`]) || el.dataset.readLabel} ▾`;
+    b.setAttribute("aria-haspopup", "menu");
+    b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    b.addEventListener("click", (e) => (e.stopPropagation(), this.onReadChip(n, b)));
+    el.append(b);
+  }
+
+  // How a read page is shown in the viewer: unset (as in the file, with its own
+  // text), "select" (the read text under the picture, for selecting) or "text"
+  // (the read text shown over the page, to check it). Search, read aloud,
+  // Explain and the rest use the read text whatever the view.
+  setPageView(n, view) {
+    const was = this.pageViews[n];
+    if (view) this.pageViews[n] = view;
+    else delete this.pageViews[n];
+    this.textCache.delete(n);
+    if (!was !== !view && this.pages[n]?.rendered) this.release(n);
+    this.applyReadState(n);
+  }
+  resetPageViews() {
+    this.pageViews = {};
   }
 
   // Which pages have no usable text (see docai.js). Pages on screen keep their drawing.
@@ -433,9 +476,10 @@ export class PdfViewer {
       }
       el.replaceChildren(canvas, hlLayer, textLayerEl, this.marks.makeLayer(n), this.makeAnnotLayer());
       el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
+      this.placeChip(n);
       // A page read with OCR or Document AI because its own text was missing or
       // unreadable: use only the text that was read, so selecting it gives real words.
-      const replaced = this.readPages[n]?.blocks && this.readPages[n].kind !== "figure";
+      const replaced = this.readPages[n]?.blocks && this.readPages[n].kind !== "figure" && Boolean(this.pageViews[n]);
       if (replaced) this.addReadLayer(textLayerEl, n, viewport);
       else await new pdfjsLib.TextLayer({ textContentSource: await page.getTextContent(), container: textLayerEl, viewport }).render();
       enableTextSelection(textLayerEl);

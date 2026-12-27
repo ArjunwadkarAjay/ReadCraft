@@ -17,6 +17,8 @@ import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Field, Icon, IconBtn, LangOptions, Switch } from "./ui.jsx";
 import { PrivacySection } from "./Vault.jsx";
+import { INSTALL_CMDS, INSTALL_STEPS } from "../installSteps.js";
+import { checkConnection, usable } from "../providers/models.js";
 
 const MODEL_HINTS = {
   sarvam: { chat: SARVAM_CHAT_MODELS, translate: SARVAM_TRANSLATE_MODELS, tts: SARVAM_TTS_MODELS },
@@ -209,63 +211,127 @@ function Features() {
   const setR = (cap, patch) => update((n) => Object.assign(n.routing[cap], patch));
   return (
     <div className="feature-list">
-      {Object.entries(CAPABILITIES).map(([cap, meta]) => {
-        const r = s.routing[cap];
-        const type = s.connections.find((c) => c.id === r.connection)?.type;
-        const hints = MODEL_HINTS[type]?.[cap] || [];
-        return (
-          <div className="feature-row" data-cap={cap} key={cap}>
-            <div className="feat-icon">
-              <Icon name={meta.icon} size={20} />
-            </div>
-            <div className="feat-text">
-              <strong>{t(meta.label)}</strong>
-              <small>{t(meta.hint)}</small>
-            </div>
-            <div className="feat-controls">
-              <Field label={t("feat.provider")}>
-                <select
-                  value={r.connection || ""}
-                  onChange={(e) => {
-                    const connection = e.target.value || null;
-                    const ty = s.connections.find((c) => c.id === connection)?.type;
-                    setR(cap, { connection, model: MODEL_HINTS[ty]?.[cap]?.[0] || "", ...(cap === "tts" ? { voice: VOICE_HINTS[ty]?.[0] || "" } : {}) });
-                  }}
-                >
-                  <option value="">{t("feat.off")}</option>
-                  {s.connections
-                    .filter((c) => CONNECTION_TYPES[c.type].capabilities.includes(cap))
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                </select>
-              </Field>
-              {r.connection && type !== "browser" && (
-                <Field label={t("feat.model")}>
-                  <input key={`${cap}:${r.connection}`} list={`dl-${cap}`} defaultValue={r.model || ""} onBlur={(e) => setR(cap, { model: e.target.value.trim() })} />
-                  <datalist id={`dl-${cap}`}>
-                    {hints.map((m) => (
-                      <option key={m} value={m} />
-                    ))}
-                  </datalist>
-                </Field>
-              )}
-              {cap === "tts" && VOICE_HINTS[type] && (
-                <Field label={t("feat.voice")}>
-                  <input key={`voice:${r.connection}`} list="dl-voice" defaultValue={r.voice || ""} onBlur={(e) => setR(cap, { voice: e.target.value.trim() })} />
-                  <datalist id="dl-voice">
-                    {VOICE_HINTS[type].map((v) => (
-                      <option key={v} value={v} />
-                    ))}
-                  </datalist>
-                </Field>
-              )}
-            </div>
-          </div>
-        );
-      })}
+      {Object.entries(CAPABILITIES).map(([cap, meta]) => (
+        <FeatureRow key={cap} cap={cap} meta={meta} s={s} setR={(patch) => setR(cap, patch)} />
+      ))}
+    </div>
+  );
+}
+
+// One feature: only providers that have their key (and address) can be picked;
+// the chosen one is checked once, which also brings its list of models.
+function FeatureRow({ cap, meta, s, setR }) {
+  const r = s.routing[cap];
+  const conn = s.connections.find((c) => c.id === r.connection);
+  const type = conn?.type;
+  const able = s.connections.filter((c) => CONNECTION_TYPES[c.type].capabilities.includes(cap));
+  const ready = able.filter(usable);
+  const [check, setCheck] = useState(null); // null | "busy" | result
+  useEffect(() => {
+    setCheck(null);
+    if (!conn || !usable(conn)) return;
+    let live = true;
+    setCheck("busy");
+    checkConnection(conn).then((res) => live && setCheck(res));
+    return () => {
+      live = false;
+    };
+  }, [conn?.id, conn?.apiKey, conn?.baseUrl]);
+  const fetched = check && check !== "busy" && check.ok ? check.models?.[cap] : null;
+  const models = fetched?.length ? fetched : (MODEL_HINTS[type]?.[cap] || []).map((id) => ({ id, label: id }));
+  const [other, setOther] = useState(false);
+  const inList = models.some((m) => m.id === r.model);
+  const status = !conn
+    ? null
+    : !usable(conn)
+      ? ["warn", t("feat.needsKey", { name: conn.name })]
+      : check === "busy" || !check
+        ? ["busy", t("feat.checking")]
+        : check.ok
+          ? ["ok", fetched?.length ? t("feat.readyModels", { n: fetched.length }) : t("feat.ready")]
+          : ["warn", t(check.reason === "key" ? "feat.badKey" : check.reason === "http" ? "feat.httpError" : "feat.unreachable", { name: conn.name, status: check.status })];
+  return (
+    <div className="feature-row" data-cap={cap}>
+      <div className="feat-icon">
+        <Icon name={meta.icon} size={20} />
+      </div>
+      <div className="feat-text">
+        <strong>
+          {t(meta.label)}
+          {status?.[0] === "ok" && <Icon name="check" size={15} className="feat-ok" />}
+        </strong>
+        <small>{t(meta.hint)}</small>
+      </div>
+      <div className="feat-controls">
+        <Field label={t("feat.provider")}>
+          <select
+            value={r.connection || ""}
+            onChange={(e) => {
+              const connection = e.target.value || null;
+              const ty = s.connections.find((c) => c.id === connection)?.type;
+              setOther(false);
+              setR({ connection, model: MODEL_HINTS[ty]?.[cap]?.[0] || "", ...(cap === "tts" ? { voice: VOICE_HINTS[ty]?.[0] || "" } : {}) });
+            }}
+          >
+            <option value="">{t("feat.off")}</option>
+            {ready.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+            {conn && !usable(conn) && <option value={conn.id}>{t("feat.noKeyOption", { name: conn.name })}</option>}
+          </select>
+        </Field>
+        {conn && type !== "browser" && usable(conn) && (
+          <Field label={t("feat.model")}>
+            {other || !models.length ? (
+              <input key={`${cap}:${r.connection}`} defaultValue={r.model || ""} placeholder={t("feat.modelId")} onBlur={(e) => setR({ model: e.target.value.trim() })} autoFocus={other} />
+            ) : (
+              <select
+                value={r.model || ""}
+                onChange={(e) => (e.target.value === "\u0000other" ? setOther(true) : setR({ model: e.target.value }))}
+              >
+                {!r.model && <option value="">{t("feat.pickModel")}</option>}
+                {r.model && !inList && <option value={r.model}>{r.model}</option>}
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+                <option value={"\u0000other"}>{t("feat.otherModel")}</option>
+              </select>
+            )}
+          </Field>
+        )}
+        {cap === "tts" && VOICE_HINTS[type] && usable(conn) && (
+          <Field label={t("feat.voice")}>
+            <select value={r.voice || ""} onChange={(e) => setR({ voice: e.target.value })}>
+              {!VOICE_HINTS[type].includes(r.voice) && r.voice && <option value={r.voice}>{r.voice}</option>}
+              {VOICE_HINTS[type].map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+      </div>
+      {(status || !ready.length) && (
+        <p className={`feat-status ${status?.[0] || "warn"}`} role="status">
+          {status?.[0] === "ok" && <Icon name="check" size={14} />}
+          <span>{status ? status[1] : t("feat.noneReady")}</span>
+          {(status?.[0] === "warn" || !ready.length) && (
+            <button type="button" className="btn ghost sm" onClick={() => app.set({ settingsSection: "providers" })}>
+              {t("feat.openProviders")}
+            </button>
+          )}
+          {status?.[0] === "warn" && check && check !== "busy" && !check.ok && (
+            <button type="button" className="btn ghost sm" onClick={() => (setCheck("busy"), checkConnection(conn, { fresh: true }).then(setCheck))}>
+              {t("feat.retry")}
+            </button>
+          )}
+        </p>
+      )}
     </div>
   );
 }
@@ -450,6 +516,53 @@ const OS = [
   ["linux", "Linux", [["AppImage", "ReadCraft-linux-x86_64.AppImage"], [".deb", "ReadCraft-linux-amd64.deb"]]],
 ];
 
+// First-time steps per system, with commands to copy (same as the intro page).
+function InstallSteps({ mine }) {
+  const [os, setOs] = useState(mine || "darwin");
+  const [copied, setCopied] = useState(null);
+  const [, steps, alt, altCmd] = INSTALL_STEPS.find(([id]) => id === os);
+  const Cmd = ({ name }) => (
+    <div className="cmd">
+      <code>{INSTALL_CMDS[name]}</code>
+      <button
+        type="button"
+        className="btn ghost sm"
+        onClick={() => navigator.clipboard?.writeText(INSTALL_CMDS[name]).then(() => (setCopied(name), setTimeout(() => setCopied(null), 1500)))}
+      >
+        <Icon name={copied === name ? "check" : "copy"} size={14} />
+        {t(copied === name ? "inst.copied" : "inst.copy")}
+      </button>
+    </div>
+  );
+  return (
+    <section className="install-steps" id="install-steps">
+      <h4>{t("inst.title")}</h4>
+      <p className="field-hint">{t("inst.why")}</p>
+      <div className="seg" role="tablist" aria-label={t("inst.title")}>
+        {OS.map(([id, name]) => (
+          <button key={id} role="tab" aria-selected={os === id} data-os={id} className={os === id ? "active" : ""} onClick={() => setOs(id)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <ol>
+        {steps.map(([k, cmd]) => (
+          <li key={k}>
+            <span>{t(k)}</span>
+            {cmd && <Cmd name={cmd} />}
+          </li>
+        ))}
+      </ol>
+      {alt && (
+        <div className="install-alt">
+          <span>{t(alt)}</span>
+          {altCmd && <Cmd name={altCmd} />}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Desktop() {
   const [location, setLocation] = useState("");
   useEffect(() => {
@@ -494,11 +607,11 @@ function Desktop() {
                 </a>
               ))}
             </span>
-            <small className="desktop-note">{t(`desktop.first.${id}`)}</small>
             {mine === id && <span className="chip accent">{t("desktop.thisDevice")}</span>}
           </div>
         ))}
       </div>
+      <InstallSteps mine={mine} />
       <ul className="checklist">
         {["desktop.p1", "desktop.p2", "desktop.p3"].map((k) => (
           <li key={k}>

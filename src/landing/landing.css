@@ -104,3 +104,11 @@ body.landing { overflow: auto; overflow-x: clip; height: auto; min-height: 100%;
   .l-first { padding: 16px; }
   .l-first dl > div { grid-template-columns: 1fr; gap: 4px; }
 }
+
+.l-first dd ol { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 8px; }
+.l-first-alt { margin: 10px 0 0; color: var(--muted); font-size: 0.92rem; }
+.l-first code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; }
+.l-cmd { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 8px 8px 12px; border-radius: 8px; background: var(--surface-3, var(--surface-2)); border: 1px solid var(--line); }
+.l-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: all; color: var(--ink); }
+.l-copy { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.l-copy:hover { border-color: var(--ink); }

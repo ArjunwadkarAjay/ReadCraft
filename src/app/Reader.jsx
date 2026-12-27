@@ -5,7 +5,7 @@ import { LEVELS } from "../features/prompts.js";
 import { t } from "../i18n/index.js";
 import { app, ask, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { PHONE, useMedia, useSettings } from "./hooks.js";
-import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf, readWithDocAi, dismissScan } from "./actions.js";
+import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadEditedPdf, readWithDocAi, readUnclearWithSarvam, dismissScan } from "./actions.js";
 import { candidates } from "../reader/docai.js";
 import { pauseJob, resumeJob } from "./jobs.js";
 import { openJobs } from "./Jobs.jsx";
@@ -541,10 +541,11 @@ function ScanNotice() {
     const wanted = job?.opts.pages || [...scan.check.scan, ...scan.check.garbled, ...(job?.opts.engine === "sarvam" ? scan.check.figure : [])];
     const states = {};
     for (const n of [...scan.check.scan, ...scan.check.garbled]) states[n] = "todo";
+    for (const n of scan.unclear || []) states[n] = "unclear";
     for (const n of read) states[n] = "done";
     if (job) for (const n of wanted) if (!read.has(n)) states[n] = "wait";
     if (rd?.phase === "read" && rd.page) states[rd.page] = "busy";
-    viewer.setReadStates(states, { done: t("read.pageDone"), busy: t("read.pageBusy"), wait: t("read.pageWait"), todo: t("read.pageTodo") });
+    viewer.setReadStates(states, { done: t("read.pageDone"), busy: t("read.pageBusy"), wait: t("read.pageWait"), todo: t("read.pageTodo"), unclear: t("read.pageUnclear"), "view.select": t("read.chipSelect"), "view.text": t("read.chipText") });
   }, [scan, bookId, rd?.page, rd?.phase, job?.status, job?.id]);
   if (rd || job) {
     const msg =
@@ -579,7 +580,20 @@ function ScanNotice() {
     );
   }
   if (!scan || scan.bookId !== bookId || !scan.check) return null;
-  const left = candidates(scan.check, Object.fromEntries(scan.read.map((n) => [n, 1])));
+  const unclear = (scan.unclear || []).filter((n) => !scan.read.includes(n));
+  // Pages read too unclearly on this device: shown as they are; offer Document AI.
+  if (unclear.length && !scan.dismissed)
+    return (
+      <div className="scan-notice glass" id="scan-notice" data-kind="unclear" role="status">
+        <Icon name="scan" size={16} />
+        <p className="grow">{t("read.unclearNotice", { n: unclear.length })}</p>
+        <button type="button" className="btn primary sm" id="scan-sarvam" onClick={readUnclearWithSarvam}>
+          {t("read.useSarvam", { cost: (unclear.length * 0.5).toFixed(2) })}
+        </button>
+        <IconBtn className="xs" id="scan-dismiss" icon="x" size={15} tip={t("docai.notNow")} onClick={dismissScan} />
+      </div>
+    );
+  const left = candidates(scan.check, Object.fromEntries([...scan.read, ...unclear].map((n) => [n, 1])));
   if (!left.length || scan.dismissed) return null;
   const figures = left.filter((n) => scan.check.figure.includes(n)).length;
   const garbled = left.filter((n) => scan.check.garbled.includes(n)).length;

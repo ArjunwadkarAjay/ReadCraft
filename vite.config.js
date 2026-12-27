@@ -1,10 +1,35 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { resolve } from "node:path";
+import { resolve, join, relative } from "node:path";
+import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
+
+// pdf.js's own files (image decoders, character maps, standard fonts, colour
+// profile), served and built to pdfjs/ (see src/reader/pdfjsAssets.js).
+const PDFJS = resolve(import.meta.dirname, "node_modules/pdfjs-dist");
+const PDFJS_DIRS = ["wasm", "cmaps", "standard_fonts", "iccs"];
+const walk = (dir) => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? walk(join(dir, f)) : [join(dir, f)]));
+function pdfjsAssets() {
+  return {
+    name: "pdfjs-assets",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const m = /\/pdfjs\/((?:wasm|cmaps|standard_fonts|iccs)\/[\w.-]+)$/.exec((req.url || "").split("?")[0]);
+        const file = m && join(PDFJS, m[1]);
+        if (!file || !existsSync(file)) return next();
+        res.setHeader("Content-Type", file.endsWith(".wasm") ? "application/wasm" : file.endsWith(".js") ? "text/javascript" : "application/octet-stream");
+        res.end(readFileSync(file));
+      });
+    },
+    generateBundle() {
+      for (const d of PDFJS_DIRS)
+        for (const file of walk(join(PDFJS, d))) this.emitFile({ type: "asset", fileName: `pdfjs/${relative(PDFJS, file)}`, source: readFileSync(file) });
+    },
+  };
+}
 
 export default defineConfig({
   base: "./", // relative paths so dist/ works on GitHub Pages, any static host, or inside the desktop app
-  plugins: [react()],
+  plugins: [react(), pdfjsAssets()],
   // The sarvamai SDK peeks at process.env for a default key; give the browser an
   // empty object. Keys are entered by the user at runtime, never bundled.
   define: { "process.env": "{}" },
