@@ -1109,6 +1109,92 @@ export async function downloadEditedPdf(id = S().book?.id) {
   }
 }
 
+// ---------- downloading books and folders ----------
+// A PDF has "edits" when it has highlights, notes on the page, drawings, text
+// boxes or a rotation: those can be written into the downloaded copy.
+const hasEdits = (b) => (b.format || "pdf") === "pdf" && Boolean(b.marks?.length || b.rotation || b.notes?.some((n) => n.rects?.length && (n.kind === "highlight" || n.kind === "note")));
+const fileName = (title) => title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "book";
+
+async function bookFile(book, withEdits) {
+  let bytes = await local.getFile(book.id);
+  if (!bytes && connected()) bytes = await fetchBookFile(book);
+  if (!bytes) throw new Error(t("err.missingFile"));
+  if (!withEdits || !hasEdits(book)) return { name: fileName(book.title), bytes };
+  const { pdfWithEdits } = await import("../features/pdfEdits.js");
+  const name = fileName(book.title).replace(/\.pdf$/i, "");
+  return { name: `${name} (${t("dl.withNotesTag")}).pdf`, bytes: await pdfWithEdits(bytes, book) };
+}
+
+// Ask "with my notes and drawings" or "original" when it matters.
+async function askEdits(title, count, many = false) {
+  if (!count) return false;
+  const a = await ask({
+    title,
+    message: t("dl.which", { n: count }),
+    choices: [
+      { value: "edits", label: t("dl.withEdits"), hint: t("dl.withEditsHint") },
+      { value: "original", label: t(many ? "dl.originals" : "dl.original"), hint: t(many ? "dl.originalsHint" : "dl.originalHint") },
+    ],
+    choice: "edits",
+    ok: t("dl.go"),
+  });
+  return a ? a.choice === "edits" : null;
+}
+
+export async function downloadBook(id) {
+  if (S().book?.id === id) await persistNow();
+  const book = await local.getBook(id);
+  if (!book) return;
+  const withEdits = await askEdits(t("dl.bookTitle", { title: bookName(book.title) }), hasEdits(book) ? 1 : 0);
+  if (withEdits === null) return;
+  const tid = toast(t("dl.preparing"), "info", { sticky: true });
+  try {
+    const f = await bookFile(book, withEdits);
+    download(f.name, f.bytes, (book.format || "pdf") === "pdf" ? "application/pdf" : "application/octet-stream");
+  } catch (e) {
+    toast(e.message || String(e), "error");
+  } finally {
+    dismissToast(tid);
+  }
+}
+
+// Every book in a folder and its sub-folders, as one .zip keeping the folders.
+export async function downloadFolder(folderId) {
+  if (S().book) await persistNow();
+  const folder = library.folders.find((f) => f.id === folderId);
+  if (!folder) return;
+  const inside = new Set([folderId, ...library.descendants(folderId)]);
+  const books = (await local.listBooks()).filter((b) => inside.has(library.placements[`book:${b.id}`]));
+  if (!books.length) return toast(t("dl.emptyFolder"), "info");
+  const withEdits = await askEdits(t("dl.folderTitle", { name: folder.name }), books.filter(hasEdits).length, true);
+  if (withEdits === null) return;
+  const tid = toast(t("dl.preparing"), "info", { sticky: true });
+  try {
+    const { zipSync } = await import("fflate");
+    const files = {};
+    let missing = 0;
+    for (const b of books) {
+      const f = await bookFile(b, withEdits).catch(() => null);
+      if (!f) {
+        missing++;
+        continue;
+      }
+      // the folder path below the downloaded folder
+      const path = library.pathOf(library.placements[`book:${b.id}`]);
+      const sub = path.slice(path.findIndex((x) => x.id === folderId) + 1).map((x) => fileName(x.name));
+      let name = [...sub, f.name].join("/");
+      for (let i = 2; files[name]; i++) name = [...sub, f.name.replace(/(\.[^.]+)?$/, ` (${i})$1`)].join("/");
+      files[name] = [f.bytes, { level: 0 }]; // books are already compressed
+    }
+    download(`${fileName(folder.name)}.zip`, zipSync(files), "application/zip");
+    if (missing) toast(t("dl.missing", { n: missing }), "info");
+  } catch (e) {
+    toast(e.message || String(e), "error");
+  } finally {
+    dismissToast(tid);
+  }
+}
+
 // ---------- passphrase protection (screens in Vault.jsx) ----------
 const OFFER = "readcraft.vault.offer"; // "never" once the reader says so
 let offeredThisVisit = false;
