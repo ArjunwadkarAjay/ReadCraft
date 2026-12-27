@@ -5,7 +5,7 @@ import { ROOTS } from "../features/library.js";
 import { currentLocale, t } from "../i18n/index.js";
 import { hue, timeAgo } from "../ui/dom.js";
 import { app, ask, busy, confirmAsk, openMenu, toast, useStore } from "./store.js";
-import { deleteItem, library, openAdd, openBookById, openItem, openSettings } from "./actions.js";
+import { deleteItem, downloadBook, downloadFolder, library, openAdd, openBookById, openItem, openSettings } from "./actions.js";
 import { openJobs } from "./Jobs.jsx";
 import { openBookData } from "./BookData.jsx";
 import { Btn, Cover, Empty, Icon, IconBtn } from "./ui.jsx";
@@ -187,6 +187,7 @@ function ItemCard({ item, index }) {
       { icon: "move", label: t("lib.moveTo"), action: () => moveMenu(anchor, item) },
       ...(item.kind === "book"
         ? [
+            { icon: "download", label: t("dl.book"), action: () => downloadBook(item.book.id) },
             { icon: "layers", label: t("job.runOnBook"), action: () => busy(() => openBookById(item.book.id)).then(() => openJobs({}), () => {}) },
             { icon: "download", label: t("bd.menuExport"), action: () => openBookData("export", item.book.id) },
             { icon: "upload", label: t("bd.menuImport"), action: () => openBookData("import", item.book.id) },
@@ -244,6 +245,7 @@ function FolderTile({ f, index }) {
   const menu = (e) =>
     openMenu(e.currentTarget, [
       { icon: "eye", label: t("common.open"), action: () => go(f.id) },
+      { icon: "download", label: t("dl.folder"), action: () => downloadFolder(f.id) },
       {
         icon: "pencil",
         label: t("common.rename"),

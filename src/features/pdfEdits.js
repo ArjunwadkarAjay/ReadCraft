@@ -2,7 +2,7 @@
 // (as vector lines), text boxes, highlights, and the rotation chosen in the
 // app. Text boxes are drawn as pictures so every script (Hindi, Chinese, ...)
 // comes out right without embedding fonts.
-import { PDFDocument, LineCapStyle, LineJoinStyle, degrees, rgb } from "pdf-lib";
+import { PDFDocument, PDFHexString, LineCapStyle, LineJoinStyle, degrees, rgb } from "pdf-lib";
 import { rotPoint, rotRect, unrot } from "../reader/geometry.js";
 
 const hex = (c) => {
@@ -72,6 +72,22 @@ export async function pdfWithEdits(bytes, book) {
       for (const r of h.rects) {
         const u = rotRect(r, unrot(own));
         page.drawRectangle({ x: box.x + u.x * W, y: box.y + H - (u.y + u.h) * H, width: u.w * W, height: u.h * H, color: hex(HL[h.kind]), opacity: 0.4 });
+      }
+      // The note written on it: a comment any PDF reader shows (an icon by the highlight).
+      if (h.note?.trim()) {
+        const u = rotRect(h.rects[0], unrot(own));
+        const x = box.x + Math.min(1, u.x + u.w) * W, y = box.y + H - u.y * H;
+        const annot = pdf.context.obj({
+          Type: "Annot",
+          Subtype: "Text",
+          Rect: [x, y - 18, x + 18, y],
+          Contents: PDFHexString.fromText(h.note.trim()),
+          T: PDFHexString.fromText("ReadCraft"),
+          Name: "Comment",
+          C: h.kind === "note" ? [0.62, 0.83, 1] : [1, 0.84, 0.29],
+          F: 4,
+        });
+        page.node.addAnnot(pdf.context.register(annot));
       }
     }
     for (const m of marks.filter((m) => m.page === n && m.type === "ink" && m.points?.length)) {
