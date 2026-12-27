@@ -906,8 +906,8 @@ export default {
   "read.viewOriginalHint": "बिल्कुल फ़ाइल जैसा, उसके अपने पाठ के साथ",
   "read.viewText": "पढ़ा गया पाठ दिखाएँ",
   "read.viewTextHint": "जाँचने के लिए पढ़ा गया पाठ पृष्ठ पर दिखाता है",
-  "read.pageSarvam": "यह पृष्ठ Sarvam से पढ़ें · ₹{cost}",
-  "read.pageAgainSarvam": "यह पृष्ठ Sarvam से फिर पढ़ें · ₹{cost}",
+  "read.pageSarvam": "Sarvam से पढ़ें · ₹{cost}",
+  "read.pageAgainSarvam": "Sarvam से फिर पढ़ें · ₹{cost}",
   "read.chipOriginal": "मूल पृष्ठ",
   "read.chipText": "पढ़ा गया पाठ",
 };

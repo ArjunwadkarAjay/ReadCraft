@@ -861,9 +861,9 @@ function readPageMenu(n, anchor) {
     ? [{ header: t("read.menuUnclear", { n }) }]
     : [
         { header: t("read.menuShow", { n }) },
-        { icon: view === "" ? "check" : "scan", active: view === "", label: t("read.viewRead"), hint: t("read.viewReadHint"), action: pick("") },
-        { icon: view === "original" ? "check" : "file", active: view === "original", label: t("read.viewOriginal"), hint: t("read.viewOriginalHint"), action: pick("original") },
-        { icon: view === "text" ? "check" : "eye", active: view === "text", label: t("read.viewText"), hint: t("read.viewTextHint"), action: pick("text") },
+        { icon: view === "" ? "check" : "scan", active: view === "", label: t("read.viewRead"), action: pick("") },
+        { icon: view === "original" ? "check" : "file", active: view === "original", label: t("read.viewOriginal"), action: pick("original") },
+        { icon: view === "text" ? "check" : "eye", active: view === "text", label: t("read.viewText"), action: pick("text") },
         { sep: true },
       ];
   items.push({ icon: "scan", label: t(unclear ? "read.pageSarvam" : "read.pageAgainSarvam", { cost: docai.PRICE_PER_PAGE.toFixed(2) }), action: () => readPageWithSarvam(n) });

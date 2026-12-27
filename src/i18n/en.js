@@ -924,8 +924,8 @@ export default {
   "read.viewOriginalHint": "Exactly as in the file, with its own text",
   "read.viewText": "Show the read text",
   "read.viewTextHint": "Puts the text that was read over the page, to check it",
-  "read.pageSarvam": "Read this page with Sarvam · ₹{cost}",
-  "read.pageAgainSarvam": "Read this page again with Sarvam · ₹{cost}",
+  "read.pageSarvam": "Read with Sarvam · ₹{cost}",
+  "read.pageAgainSarvam": "Read again with Sarvam · ₹{cost}",
   "read.chipOriginal": "Original page",
   "read.chipText": "Read text shown",
 };
