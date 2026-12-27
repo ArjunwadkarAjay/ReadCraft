@@ -1,3 +1,4 @@
+import { SarvamAIClient } from "sarvamai";
 // Pages without usable text, read with Sarvam Document AI (Parse, on Sarvam Vision).
 //
 // Only pages that need it are sent. A page qualifies when:
@@ -129,24 +130,22 @@ export const candidates = (check, read = {}) => (check ? [...check.scan, ...chec
 // Read the given pages (1-based) of a PDF. Returns { pages: { n: {...} }, failed: [n] }.
 // onProgress(done, total) counts pages.
 export async function readPages(bytes, pageNums, { conn, language, signal, onProgress, onPages, toFile } = {}) {
-  const base = (conn.baseUrl || "https://api.sarvam.ai").replace(/\/$/, "");
-  const call = async (path, init = {}) => {
-    for (let attempt = 0; ; attempt++) {
-      let res;
-      try {
-        res = await fetch(`${base}${path}`, { ...init, signal, headers: { "api-subscription-key": conn.apiKey, ...(init.headers || {}) } });
-      } catch (e) {
-        // The browser gives no detail for a request that never got a response: usually CORS or a network block.
-        if (e?.name === "AbortError") throw e;
-        throw new Error(`Couldn't reach Sarvam Document AI from this browser (${new URL(base).host}). It may be blocked by CORS or the network. Settings → AI providers → baseUrl can point to your own proxy.`);
+  // The same SDK client the translate and speech calls use, so Document AI goes out the
+  // same way those calls do.
+  const client = new SarvamAIClient({ apiSubscriptionKey: conn.apiKey, ...(conn.baseUrl ? { baseUrl: conn.baseUrl } : {}) });
+  const opts = { abortSignal: signal };
+  const call = async (fn) => {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e?.name === "AbortError") throw e;
+      // A request that never got a response: usually CORS or a network block.
+      if (e instanceof TypeError || (!e?.statusCode && /fetch|network/i.test(String(e?.message)))) {
+        const host = new URL(conn.baseUrl || "https://api.sarvam.ai").host;
+        throw new Error(`Couldn't reach Sarvam Document AI from this browser (${host}). It may be blocked by CORS or the network. Settings → AI providers → baseUrl can point to your own proxy.`);
       }
-      if (res.status === 429 && attempt < 4) {
-        await wait(Math.min(60, Number(res.headers.get("Retry-After")) || 5 * (attempt + 1)) * 1000, signal);
-        continue;
-      }
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(errorText(res.status, body));
-      return body;
+      if (e?.statusCode) throw new Error(errorText(e.statusCode, e.body || {}));
+      throw e;
     }
   };
   const result = { pages: {}, failed: [] };
@@ -154,23 +153,19 @@ export async function readPages(bytes, pageNums, { conn, language, signal, onPro
   for (let i = 0; i < pageNums.length; i += PAGES_PER_JOB) {
     const chunk = pageNums.slice(i, i + PAGES_PER_JOB);
     const file = await (toFile || pagesFile)(bytes, chunk);
-    const form = new FormData();
-    form.append("file", file);
-    form.append("output_format", "md");
-    if (language) form.append("language", language);
-    const job = await call("/doc-ai/v1/job/parse", { method: "POST", body: form });
+    const job = await call(() => client.docAi.parse({ file: [file], output_format: "md", ...(language ? { language } : {}) }, opts));
     let status = job.status;
     while (!DONE.has(status)) {
       await wait(POLL_MS, signal);
-      status = (await call(`/doc-ai/v1/job/${encodeURIComponent(job.job_id)}/status`)).status;
+      status = (await call(() => client.docAi.getStatus(job.job_id, undefined, opts))).status;
     }
     if (status === "failed" || status === "rejected") {
-      const r = await call(`/doc-ai/v1/job/${encodeURIComponent(job.job_id)}/results`).catch(() => null);
+      const r = await call(() => client.docAi.getResults(job.job_id, undefined, opts)).catch(() => null);
       const why = r?.documents?.[0]?.error?.message || r?.documents?.[0]?.error || status;
       if (pageNums.length === chunk.length) throw new Error(`Sarvam Document AI: ${typeof why === "string" ? why : status}`);
       result.failed.push(...chunk);
     } else {
-      const r = await call(`/doc-ai/v1/job/${encodeURIComponent(job.job_id)}/results`);
+      const r = await call(() => client.docAi.getResults(job.job_id, undefined, opts));
       const got = {};
       for (const p of r.documents?.[0]?.pages || []) {
         const n = chunk[(p.page_num || 0) - 1];
