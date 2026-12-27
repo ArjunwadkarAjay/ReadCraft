@@ -53,18 +53,21 @@ always works.
 
 ### Signing and first open
 
+The same first-time steps, with copyable commands, are on the intro page and in
+Settings → Desktop app (`src/installSteps.js` holds the commands for both).
+
 | System | How the build is signed | First open |
 | --- | --- | --- |
-| macOS | Ad-hoc (`scripts/mac-signing.mjs`); CI checks the signature with `codesign --verify` | Open the app, choose **Done**, then **System Settings → Privacy & Security → Open Anyway** |
-| Windows | Not signed | SmartScreen: **More info → Run anyway** |
-| Linux | Not needed | AppImage: `chmod +x` and run (needs `libfuse2`, `libfuse2t64` on Ubuntu 24.04). `.deb`: install as usual |
+| macOS | Ad-hoc (`scripts/mac-signing.mjs`); CI checks the signature with `codesign --verify` | `xattr -dr com.apple.quarantine /Applications/ReadCraft.app` in Terminal, or open the app, choose **Done**, then **System Settings → Privacy & Security → Open Anyway** |
+| Windows | Not signed | SmartScreen: **More info → Run anyway**, or `Unblock-File "$env:USERPROFILE\Downloads\ReadCraft-win-x64.exe"` in PowerShell |
+| Linux | Not needed | AppImage: `sudo apt install libfuse2t64` (`libfuse2` on 22.04 or older), then `chmod +x` and run. `.deb`: `sudo apt install ./ReadCraft-linux-amd64.deb` |
 
 An app with no signature at all is called **"damaged and can't be opened"** on Apple
 silicon Macs, which is why the Mac build is always at least ad-hoc signed. A copy
 downloaded before that fix can be opened after removing the download flag:
 
 ```bash
-xattr -cr /Applications/ReadCraft.app
+xattr -dr com.apple.quarantine /Applications/ReadCraft.app
 ```
 
 To open with no warning, sign with real certificates by adding these repository

@@ -103,15 +103,36 @@
           <dl>
             <div data-os="win">
               <dt>Windows</dt>
-              <dd>If a blue <q>Windows protected your PC</q> box appears, click <b>More info</b>, then <b>Run anyway</b>.</dd>
+              <dd>
+                <ol>
+                  <li>Run <b>ReadCraft-win-x64.exe</b> from your Downloads.</li>
+                  <li>If a blue <q>Windows protected your PC</q> box appears, click <b>More info</b>, then <b>Run anyway</b>.</li>
+                </ol>
+                <p class="l-first-alt">Or unblock the file first in PowerShell, then run it:</p>
+                <div class="l-cmd" data-cmd="win"></div>
+              </dd>
             </div>
             <div data-os="mac">
               <dt>macOS</dt>
-              <dd>Open the app and click <b>Done</b> on the warning. Then go to <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</dd>
+              <dd>
+                <ol>
+                  <li>Open the .dmg and drag <b>ReadCraft</b> into <b>Applications</b>.</li>
+                  <li>Open <b>Terminal</b> and run this once. It removes the <q>downloaded from the internet</q> mark that makes macOS say the app is damaged:<div class="l-cmd" data-cmd="mac"></div></li>
+                  <li>Open ReadCraft from Applications.</li>
+                </ol>
+                <p class="l-first-alt">Without Terminal: open the app, click <b>Done</b>, then go to <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</p>
+              </dd>
             </div>
             <div data-os="linux">
               <dt>Linux</dt>
-              <dd>AppImage: allow it to run as a program (right-click → Properties), then double-click it. The .deb installs like any other package.</dd>
+              <dd>
+                <ol>
+                  <li>AppImage: install FUSE once (Ubuntu 22.04 or older: <code>libfuse2</code>):<div class="l-cmd" data-cmd="fuse"></div></li>
+                  <li>Then make the AppImage runnable and start it:<div class="l-cmd" data-cmd="appimage"></div></li>
+                </ol>
+                <p class="l-first-alt">Or install the .deb (Debian, Ubuntu, Mint) instead:</p>
+                <div class="l-cmd" data-cmd="deb"></div>
+              </dd>
             </div>
           </dl>
           <a class="l-first-all" href="https://github.com/ArjunwadkarAjay/ReadCraft/releases">All releases and older versions →</a>

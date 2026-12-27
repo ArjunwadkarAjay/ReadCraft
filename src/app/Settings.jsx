@@ -17,6 +17,7 @@ import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Field, Icon, IconBtn, LangOptions, Switch } from "./ui.jsx";
 import { PrivacySection } from "./Vault.jsx";
+import { INSTALL_CMDS, INSTALL_STEPS } from "../installSteps.js";
 import { checkConnection, usable } from "../providers/models.js";
 
 const MODEL_HINTS = {
@@ -515,6 +516,53 @@ const OS = [
   ["linux", "Linux", [["AppImage", "ReadCraft-linux-x86_64.AppImage"], [".deb", "ReadCraft-linux-amd64.deb"]]],
 ];
 
+// First-time steps per system, with commands to copy (same as the intro page).
+function InstallSteps({ mine }) {
+  const [os, setOs] = useState(mine || "darwin");
+  const [copied, setCopied] = useState(null);
+  const [, steps, alt, altCmd] = INSTALL_STEPS.find(([id]) => id === os);
+  const Cmd = ({ name }) => (
+    <div className="cmd">
+      <code>{INSTALL_CMDS[name]}</code>
+      <button
+        type="button"
+        className="btn ghost sm"
+        onClick={() => navigator.clipboard?.writeText(INSTALL_CMDS[name]).then(() => (setCopied(name), setTimeout(() => setCopied(null), 1500)))}
+      >
+        <Icon name={copied === name ? "check" : "copy"} size={14} />
+        {t(copied === name ? "inst.copied" : "inst.copy")}
+      </button>
+    </div>
+  );
+  return (
+    <section className="install-steps" id="install-steps">
+      <h4>{t("inst.title")}</h4>
+      <p className="field-hint">{t("inst.why")}</p>
+      <div className="seg" role="tablist" aria-label={t("inst.title")}>
+        {OS.map(([id, name]) => (
+          <button key={id} role="tab" aria-selected={os === id} data-os={id} className={os === id ? "active" : ""} onClick={() => setOs(id)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <ol>
+        {steps.map(([k, cmd]) => (
+          <li key={k}>
+            <span>{t(k)}</span>
+            {cmd && <Cmd name={cmd} />}
+          </li>
+        ))}
+      </ol>
+      {alt && (
+        <div className="install-alt">
+          <span>{t(alt)}</span>
+          {altCmd && <Cmd name={altCmd} />}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Desktop() {
   const [location, setLocation] = useState("");
   useEffect(() => {
@@ -559,11 +607,11 @@ function Desktop() {
                 </a>
               ))}
             </span>
-            <small className="desktop-note">{t(`desktop.first.${id}`)}</small>
             {mine === id && <span className="chip accent">{t("desktop.thisDevice")}</span>}
           </div>
         ))}
       </div>
+      <InstallSteps mine={mine} />
       <ul className="checklist">
         {["desktop.p1", "desktop.p2", "desktop.p3"].map((k) => (
           <li key={k}>

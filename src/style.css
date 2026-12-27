@@ -1559,3 +1559,14 @@ input[type="radio"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .feat-status .btn { margin-inline-start: auto; }
 .feat-status .btn + .btn { margin-inline-start: 0; }
 @media (max-width: 640px) { .feat-status { grid-column: 1; } }
+
+/* First-time install steps (Settings → Desktop app; the intro page has its own copy) */
+.install-steps { display: flex; flex-direction: column; gap: 10px; margin: 18px 0; padding: 16px; border: 1px solid var(--line-2); border-radius: var(--r-m); background: var(--surface); }
+.install-steps h4 { margin: 0; }
+.install-steps .seg { align-self: flex-start; }
+.install-steps ol { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 10px; line-height: 1.5; }
+.install-steps li > span, .install-alt > span { display: block; }
+.install-alt { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line-2); color: var(--muted); font-size: 0.9rem; line-height: 1.5; }
+.cmd { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 8px 8px 12px; border-radius: var(--r-s); background: var(--surface-3); border: 1px solid var(--line); }
+.cmd code { flex: 1; min-width: 0; font: 0.82rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+.cmd .btn { flex: none; display: inline-flex; gap: 4px; align-items: center; }
