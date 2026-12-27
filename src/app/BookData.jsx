@@ -40,7 +40,7 @@ function PartList({ have, chosen, setChosen, source }) {
       <ul>
         {PARTS.map(([p, ic]) => (
           <li key={p}>
-            <label className={`bd-part${have[p] ? "" : " empty"}`} data-part={p}>
+            <label className={`bd-part${have[p] ? "" : " bd-none"}`} data-part={p}>
               <input type="checkbox" checked={chosen.includes(p)} disabled={!have[p]} onChange={() => toggle(p)} />
               <span className="bd-icon">
                 <Icon name={ic} size={17} />

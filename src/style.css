@@ -1270,7 +1270,7 @@ dialog.modal.jobs-dialog[open] { display: flex; }
 .bd-parts ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .bd-part { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r-m); cursor: pointer; transition: border-color var(--fast), background var(--fast); }
 .bd-part:has(input:checked) { border-color: var(--ink); background: var(--surface-2); }
-.bd-part.empty { opacity: 0.5; cursor: default; }
+.bd-part.bd-none { opacity: 0.5; cursor: default; }
 .bd-icon { width: 30px; height: 30px; border-radius: var(--r-s); display: grid; place-items: center; background: var(--surface-3); color: var(--ink-2); flex: none; }
 .bd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .bd-text small { color: var(--muted); font-size: 0.8rem; }
