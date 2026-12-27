@@ -9,39 +9,57 @@
 // Results have the same shape as docai.js: { text, blocks: [{ tag, box, text, words }] },
 // one block per line, each word with its own box so the text layer matches the page.
 
-// App language code → Tesseract language.
-export const OCR_LANGS = [
-  ["hin", "हिन्दी · Hindi", ["hi"]],
-  ["mar", "मराठी · Marathi", ["mr"]],
-  ["san", "संस्कृतम् · Sanskrit", ["sa"]],
-  ["nep", "नेपाली · Nepali", ["ne"]],
-  ["ben", "বাংলা · Bengali", ["bn"]],
-  ["asm", "অসমীয়া · Assamese", ["as"]],
-  ["guj", "ગુજરાતી · Gujarati", ["gu"]],
-  ["pan", "ਪੰਜਾਬੀ · Punjabi", ["pa"]],
-  ["ori", "ଓଡ଼ିଆ · Odia", ["od", "or"]],
-  ["tam", "தமிழ் · Tamil", ["ta"]],
-  ["tel", "తెలుగు · Telugu", ["te"]],
-  ["kan", "ಕನ್ನಡ · Kannada", ["kn"]],
-  ["mal", "മലയാളം · Malayalam", ["ml"]],
-  ["urd", "اردو · Urdu", ["ur"]],
-  ["sin", "සිංහල · Sinhala", ["si"]],
-  ["eng", "English", ["en"]],
-  ["fra", "Français", ["fr"]],
-  ["deu", "Deutsch", ["de"]],
-  ["spa", "Español", ["es"]],
-  ["por", "Português", ["pt"]],
-  ["ita", "Italiano", ["it"]],
-  ["rus", "Русский", ["ru"]],
-  ["ara", "العربية · Arabic", ["ar"]],
-  ["fas", "فارسی · Persian", ["fa"]],
-  ["chi_sim", "简体中文", ["zh"]],
-  ["jpn", "日本語", ["ja"]],
-  ["kor", "한국어", ["ko"]],
-  ["tha", "ไทย", ["th"]],
-  ["vie", "Tiếng Việt", ["vi"]],
-];
-export const ocrLangFor = (code) => OCR_LANGS.find(([, , c]) => c.includes(String(code || "").split("-")[0]))?.[0] || null;
+// Every language Tesseract reads (its "best" models, all served by jsDelivr):
+// Tesseract code → language tag, for names and for matching the book's language.
+const CODES = {
+  afr: "af", amh: "am", ara: "ar", asm: "as", aze: "az", aze_cyrl: "az-Cyrl", bel: "be", ben: "bn", bod: "bo", bos: "bs", bre: "br",
+  bul: "bg", cat: "ca", ceb: "ceb", ces: "cs", chi_sim: "zh-Hans", chi_sim_vert: "zh-Hans", chi_tra: "zh-Hant", chi_tra_vert: "zh-Hant",
+  chr: "chr", cos: "co", cym: "cy", dan: "da", deu: "de", div: "dv", dzo: "dz", ell: "el", eng: "en", enm: "enm", epo: "eo", est: "et",
+  eus: "eu", fao: "fo", fas: "fa", fil: "fil", fin: "fi", fra: "fr", frk: "de", frm: "frm", fry: "fy", gla: "gd", gle: "ga", glg: "gl",
+  grc: "grc", guj: "gu", hat: "ht", heb: "he", hin: "hi", hrv: "hr", hun: "hu", hye: "hy", iku: "iu", ind: "id", isl: "is", ita: "it",
+  ita_old: "it", jav: "jv", jpn: "ja", jpn_vert: "ja", kan: "kn", kat: "ka", kat_old: "ka", kaz: "kk", khm: "km", kir: "ky", kmr: "ku",
+  kor: "ko", kor_vert: "ko", lao: "lo", lat: "la", lav: "lv", lit: "lt", ltz: "lb", mal: "ml", mar: "mr", mkd: "mk", mlt: "mt", mon: "mn",
+  mri: "mi", msa: "ms", mya: "my", nep: "ne", nld: "nl", nor: "no", oci: "oc", ori: "or", pan: "pa", pol: "pl", por: "pt", pus: "ps",
+  que: "qu", ron: "ro", rus: "ru", san: "sa", sin: "si", slk: "sk", slv: "sl", snd: "sd", spa: "es", spa_old: "es", sqi: "sq",
+  srp: "sr-Cyrl", srp_latn: "sr-Latn", sun: "su", swa: "sw", swe: "sv", syr: "syr", tam: "ta", tat: "tt", tel: "te", tgk: "tg",
+  tha: "th", tir: "ti", ton: "to", tur: "tr", uig: "ug", ukr: "uk", urd: "ur", uzb: "uz", uzb_cyrl: "uz-Cyrl", vie: "vi", yid: "yi", yor: "yo",
+};
+const VARIANT = { _vert: "vertical", _old: "old", frk: "Fraktur", _cyrl: "", _latn: "" };
+// Some browsers lack these names in their own language.
+const NATIVE = { sa: "संस्कृतम्", ne: "नेपाली", as: "অসমীয়া", or: "ଓଡ଼ିଆ", si: "සිංහල", bo: "བོད་སྐད་", dz: "རྫོང་ཁ" };
+const INDIAN = ["hin", "mar", "san", "nep", "ben", "asm", "guj", "pan", "ori", "tam", "tel", "kan", "mal", "urd", "snd", "sin"];
+
+function nameOf(code, locale) {
+  const tag = CODES[code];
+  const own = (l) => {
+    try {
+      return new Intl.DisplayNames([l], { type: "language" }).of(tag);
+    } catch {
+      return null;
+    }
+  };
+  const here = own(locale) || code;
+  const native = NATIVE[tag] || own(tag);
+  const v = Object.entries(VARIANT).find(([k]) => (k.startsWith("_") ? code.endsWith(k) : code === k))?.[1];
+  const base = native && native.toLowerCase() !== here.toLowerCase() ? `${native} · ${here}` : here;
+  return v ? `${base} (${v})` : base;
+}
+
+// [code, label] for a select: the book's language first, then Indian
+// languages, then the rest by name.
+export function ocrLanguages(locale = "en", first) {
+  const all = Object.keys(CODES).map((c) => [c, nameOf(c, locale)]);
+  const rank = (c) => (c === first ? 0 : INDIAN.includes(c) ? 1 + INDIAN.indexOf(c) / 100 : 2);
+  return all.sort((a, b) => rank(a[0]) - rank(b[0]) || a[1].localeCompare(b[1], locale));
+}
+
+// App language code ("hi", "zh-Hant", "od") → Tesseract code.
+export function ocrLangFor(code) {
+  const c = String(code || "").replace("od", "or");
+  if (!c || c === "auto") return null;
+  const plain = Object.keys(CODES).filter((k) => !/_(vert|old)$|^(frk|enm|frm)$/.test(k));
+  return plain.find((k) => CODES[k].toLowerCase() === c.toLowerCase()) || plain.find((k) => CODES[k].split("-")[0] === c.split("-")[0]) || null;
+}
 
 const norm = (b, w, h) => [b.x0 / w, b.y0 / h, b.x1 / w, b.y1 / h];
 

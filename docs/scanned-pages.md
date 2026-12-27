@@ -28,7 +28,7 @@ text that was read.
 | Cost | Free | ₹0.50 a page |
 | Privacy | Nothing leaves the device | Pages are sent to Sarvam AI |
 | Download | Engine (~4 MB) and the language model (1–10 MB), once | None |
-| Good at | Printed text in 100+ languages, all major Indian scripts | Also tables, picture descriptions, handwriting, hard scans |
+| Good at | Printed text in all 123 languages Tesseract reads (every major Indian script, Latin, Cyrillic, Arabic, Hebrew, CJK incl. vertical, Thai, Ethiopic, ...) | Also tables, picture descriptions, handwriting, hard scans |
 | Speed | A few seconds a page | About a minute for 20 pages |
 
 The dialog picks the device for text pages and Document AI when most pages are

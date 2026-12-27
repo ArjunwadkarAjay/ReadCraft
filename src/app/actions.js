@@ -13,7 +13,7 @@ import { askMessages, libraryMessages, talkMessages, explainMessages, parseJson,
 import { makeNote, download } from "../features/knowledge.js";
 import * as search from "../search/index.js";
 import * as docai from "../reader/docai.js";
-import { OCR_LANGS, ocrLangFor } from "../reader/ocr.js";
+import { ocrLanguages, ocrLangFor } from "../reader/ocr.js";
 import { embedder } from "../search/embed.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
@@ -681,7 +681,7 @@ export async function readWithDocAi(pages) {
     ],
     // Pictures and tables need Document AI; plain text pages read fine on the device.
     choice: conn && count("figure") > list.length / 2 ? "sarvam" : "device",
-    select: { for: "device", label: t("read.lang"), options: OCR_LANGS.map(([v, l]) => [v, l]), value: lang },
+    select: { for: "device", label: t("read.lang"), options: ocrLanguages(currentLocale(), lang), value: lang },
     ok: t("docai.go", { n: list.length }),
   });
   if (!answer) return;
