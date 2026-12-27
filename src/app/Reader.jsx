@@ -219,8 +219,8 @@ function SelectionToolbar({ stageRef, panelRef }) {
 // Pick how to rewrite a passage; the result appears over it on the page.
 function rewriteMenu(at, sel, { replace } = {}) {
   const run = (style, instruction) =>
-    runRewrite(sel, style, instruction)
-      .then(() => replace && deleteNote(replace))
+    runRewrite(sel, style, instruction, { again: Boolean(replace) })
+      .then((made) => replace && made && made.id !== replace && findNote(replace) && deleteNote(replace))
       .catch(() => {});
   const anchor = { getBoundingClientRect: () => at || new DOMRect(innerWidth / 2, innerHeight / 2, 0, 0) };
   // Open after the tap ends: a menu shown during the finger's lift counts that

@@ -20,7 +20,7 @@ import { explainMessages, rewriteMessages, summaryMessages } from "../features/p
 import { detectLanguage } from "../features/language.js";
 import { panelCount, storyRequests, writeStory } from "../features/story.js";
 import { modelCanFix, pickModel } from "./models.js";
-import { makeNote } from "../features/knowledge.js";
+import { makeNote, putNote } from "../features/knowledge.js";
 import { t } from "../i18n/index.js";
 import { app, toast } from "./store.js";
 import { STORY_STYLES, changeBook, currentReader, readJob } from "./actions.js";
@@ -272,7 +272,7 @@ async function doUnit(job, u, text, bookTitle, ctl) {
   switch (job.kind) {
     case "explain": {
       const out = await ai.chat(explainMessages({ text, context: "", level: o.level, lang: o.lang, bookTitle }));
-      return changeBook(job.bookId, (b) => b.notes.push(makeNote({ page: u.from, note: out, kind: "explanation", lang: o.lang || detectLanguage(out) || "", ...tag })));
+      return changeBook(job.bookId, (b) => putNote(b, makeNote({ page: u.from, note: out, kind: "explanation", lang: o.lang || detectLanguage(out) || "", level: o.level, ...tag })));
     }
     case "translate": {
       const out = await ai.translate(text, { source: o.source, target: o.lang });
@@ -283,7 +283,7 @@ async function doUnit(job, u, text, bookTitle, ctl) {
     }
     case "rewrite": {
       const out = (await ai.chat(rewriteMessages({ text, style: o.style, instruction: o.instruction, context: "", bookTitle }))).trim();
-      return changeBook(job.bookId, (b) => b.notes.push(makeNote({ page: u.from, note: out, kind: "rewrite", style: o.instruction || o.style, ...tag })));
+      return changeBook(job.bookId, (b) => putNote(b, makeNote({ page: u.from, note: out, kind: "rewrite", style: o.instruction || o.style, ...tag })));
     }
     case "summary": {
       let input = text;
@@ -297,7 +297,7 @@ async function doUnit(job, u, text, bookTitle, ctl) {
       }
       const out = await ai.chat(summaryMessages({ text: input, lang: o.lang, bookTitle, from: u.from, to: u.to }));
       const quote = u.overall ? t("job.wholeRange", { from: u.from, to: u.to }) : u.from === u.to ? "" : t("kb.pagesRange", { from: u.from, to: u.to });
-      return changeBook(job.bookId, (b) => b.notes.push(makeNote({ page: u.from, note: out, kind: "summary", lang: o.lang, quote, overall: u.overall, ...tag })));
+      return changeBook(job.bookId, (b) => putNote(b, makeNote({ page: u.from, note: out, kind: "summary", lang: o.lang, quote, overall: u.overall, ...tag })));
     }
     case "story": {
       const style = STORY_STYLES[o.storyStyle]?.[2] || STORY_STYLES[0][2];

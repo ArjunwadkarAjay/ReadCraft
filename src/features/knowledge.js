@@ -4,15 +4,45 @@ import { langName } from "../config.js";
 
 // rects: where the quote is on the page (0..1), so it is marked on the PDF.
 // overlay: show the note's text over the passage (translations and rewrites).
-export function makeNote({ page, quote = "", note = "", kind = "note", lang, rects = [], overlay, style, job, overall, show }) {
+export function makeNote({ page, quote = "", note = "", kind = "note", lang, rects = [], overlay, style, job, overall, show, level }) {
   const n = { id: crypto.randomUUID(), page, quote, note, kind, lang, rects, createdAt: new Date().toISOString(), tags: [] };
   if (job) n.job = job; // made by a job over many pages
   if (overall) n.overall = true; // a job's summary of its whole range
   if (overlay) n.overlay = true;
   if (style) n.style = style;
+  if (level) n.level = level; // how simply an explanation was asked for
   if (show) n.show = show;
   return n;
 }
+
+// ---------- no two notes the same ----------
+// Any number of notes can be about one passage: other kinds, other languages,
+// styles or levels, other thoughts. Only a repeat of the same one is refused.
+
+// Text to compare by: letters and digits only, so spacing, case, punctuation
+// and Markdown marks make no difference.
+const gist = (s) => (String(s || "").normalize("NFC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || []).join(" ");
+const sameText = (a, b) => gist(a) === gist(b) && (gist(a) !== "" || String(a || "").trim() === String(b || "").trim());
+// The same words can be on a page twice: it is one passage only at the same place.
+const samePlace = (a, b) => {
+  const [p, q] = [a.rects?.[0], b.rects?.[0]];
+  return !p || !q || (Math.abs(p.x - q.x) < 0.02 && Math.abs(p.y - q.y) < 0.012);
+};
+const differs = (a, b) => Boolean(a && b && a !== b); // unknown matches any
+// The same request: one kind of result, about one passage or page.
+export const sameSubject = (a, b) =>
+  a.kind === b.kind && a.page === b.page && sameText(a.quote, b.quote) && samePlace(a, b) && !differs(a.lang, b.lang) && !differs(a.level, b.level) && (a.style || "") === (b.style || "");
+export const findSame = (notes, fields) => notes.findLast((n) => sameSubject(n, fields));
+// The same note: the request and what it says.
+export const findCopy = (notes, fields) => notes.find((n) => sameSubject(n, fields) && (n.kind === "highlight" || sameText(n.note, fields.note)));
+// Add an AI result, in place of an earlier one for the same request.
+export function putNote(book, note) {
+  book.notes = book.notes.filter((n) => !sameSubject(n, note));
+  book.notes.push(note);
+  return note;
+}
+// Copies saved before this was checked: keep the first of each.
+export const withoutCopies = (notes) => notes.reduce((kept, n) => (findCopy(kept, n) ? kept : [...kept, n]), []);
 
 export function knowledgeAsText(book, { max = Infinity } = {}) {
   return book.notes

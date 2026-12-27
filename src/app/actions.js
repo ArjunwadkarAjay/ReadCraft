@@ -13,7 +13,7 @@ import { askMessages, libraryMessages, talkMessages, explainMessages, rewriteMes
 import { detectLanguage } from "../features/language.js";
 import { writeStory } from "../features/story.js";
 import { offerModel } from "./models.js";
-import { makeNote, download } from "../features/knowledge.js";
+import { findCopy, findSame, makeNote, putNote, withoutCopies, download } from "../features/knowledge.js";
 import * as search from "../search/index.js";
 import { DOC_PRICE_PER_PAGE } from "../providers/sarvam.js";
 import * as docai from "../reader/docai.js";
@@ -209,6 +209,7 @@ export async function openBook(book, bytes) {
   if (S().book && S().book.id !== book.id) await persistNow();
   // A job may have added to this book since the library list was read.
   if (S().book?.id !== book.id) book = (await local.getBook(book.id)) || book;
+  book.notes = withoutCopies(book.notes);
   stopListening();
   book.openedAt = Date.now();
   app.set({ book, chat: book.chat || [], talk: book.talk || [], talkOpen: false, annot: null, pendingNotes: [], explain: null, translation: null, story: null, storyStatus: null, selection: null, toolbar: null });
@@ -452,30 +453,42 @@ export function changeBook(id, fn) {
 // Keep a result as a note. Asking again for the same thing replaces the last one.
 const keepResult = (bookId, fields) =>
   changeBook(bookId, (b) => {
-    const note = makeNote(fields);
-    b.notes = b.notes.filter((n) => !(n.kind === note.kind && n.page === note.page && n.lang === note.lang && n.quote === note.quote));
-    b.notes.push(note);
-    return note;
+    return putNote(b, makeNote(fields));
   });
 
+// What was asked for is already there: say so, with a way to see it.
+function alreadyThere(note, message = t(`dup.${note.kind}`, { page: note.page })) {
+  toast(message, "info", note.kind === "highlight" ? {} : { action: { label: t("dup.show"), run: () => openOnPage(note.id) } });
+  return note;
+}
+
 // ---------- Explain ----------
-export async function runExplain(quote, page = viewer.currentPage, rects = []) {
-  if (!needAi("chat", () => runExplain(quote, page, rects))) return;
+// again: make a new one even if this passage or page was already explained.
+export async function runExplain(quote, page = viewer.currentPage, rects = [], { again = false } = {}) {
   const book = S().book;
   quote = quote || "";
+  const { level, targetLang } = prefs();
+  const old = !again && findSame(book.notes, { kind: "explanation", page, quote, rects, lang: targetLang, level });
+  if (old) {
+    app.set({ explain: { quote, page, rects, n: Date.now(), text: old.note, lang: old.lang, id: old.id } });
+    alreadyThere(old);
+    return old.note;
+  }
+  const retry = () => runExplain(quote, page, rects, { again });
+  if (!needAi("chat", retry)) return;
   const n = Date.now();
   const show = (x) => S().book?.id === book.id && S().explain?.n === n && app.set({ explain: { quote, page, rects, n, ...x } });
   app.set({ explain: { quote, loading: true, page, rects, n } });
   try {
     const pageText = await viewer.getPageText(page);
     if (!quote && !pageText.trim()) throw new Error(t("listen.noText"));
-    const text = await ai.chat(explainMessages({ text: quote || pageText, context: quote ? pageText : "", level: prefs().level, lang: prefs().targetLang, bookTitle: book.title }));
-    const lang = prefs().targetLang || detectLanguage(text) || "";
-    const note = await keepResult(book.id, { page, quote, note: text, kind: "explanation", lang, rects });
+    const text = await ai.chat(explainMessages({ text: quote || pageText, context: quote ? pageText : "", level, lang: targetLang, bookTitle: book.title }));
+    const lang = targetLang || detectLanguage(text) || "";
+    const note = await keepResult(book.id, { page, quote, note: text, kind: "explanation", lang, level, rects });
     show({ text, lang, id: note.id });
     return text;
   } catch (e) {
-    if (S().book?.id === book.id) show({ error: e.message, ...offerModel("chat", e, () => runExplain(quote, page, rects)) });
+    if (S().book?.id === book.id) show({ error: e.message, ...offerModel("chat", e, retry) });
     throw e;
   }
 }
@@ -505,8 +518,15 @@ export async function runTranslate(text, page = viewer.currentPage, rects = [], 
     const cached = book.translations.find((x) => x.page === page && x.lang === target);
     if (cached) {
       app.set({ translation: { ...cached, id: asNote.tr(cached).id, quote: "", cached: true, n: Date.now() } });
+      alreadyThere(asNote.tr(cached));
       return cached.text;
     }
+  }
+  const old = text && !again && findSame(book.notes, { kind: "translation", page, quote, rects, lang: target });
+  if (old) {
+    app.set({ translation: { quote, page, rects, lang: target, text: old.note, id: old.id, n: Date.now() } });
+    alreadyThere(old);
+    return old.note;
   }
   const retry = () => runTranslate(text, page, rects, { again });
   if (!needAi("translate", retry)) return;
@@ -1160,9 +1180,18 @@ function fixQuotes(part) {
 }
 
 // ---------- Knowledge ----------
+// Save a note, unless the same one is already there: then say so and keep that.
 export function addNote(fields) {
+  const book = S().book;
+  // A highlight inside a longer one adds nothing either.
+  const inside = (n) => {
+    if (fields.kind !== "highlight" || n.kind !== "highlight" || n.page !== fields.page || !n.rects?.length || !fields.rects?.length) return false;
+    return fields.rects.every((r) => n.rects.some((q) => r.x >= q.x - 0.006 && r.x + r.w <= q.x + q.w + 0.006 && r.y >= q.y - 0.006 && r.y + r.h <= q.y + q.h + 0.006));
+  };
+  const old = findCopy(book.notes, fields) || book.notes.find(inside);
+  if (old) return alreadyThere(old);
   const note = makeNote(fields);
-  S().book.notes.push(note);
+  book.notes.push(note);
   persistSoon();
   viewer.setHighlights(highlights());
   bump();
@@ -1187,9 +1216,12 @@ export function setAnnotationsOn(on) {
 
 // ---------- Rewrite ----------
 // Rewrites a selected passage and shows the result over it on the page.
-export async function runRewrite({ text, page, rects }, style, instruction = "") {
-  if (!needAi("chat", () => runRewrite({ text, page, rects }, style, instruction))) return;
+export async function runRewrite({ text, page, rects }, style, instruction = "", { again = false } = {}) {
   const book = S().book;
+  const old = !again && findSame(book.notes, { kind: "rewrite", page, quote: text, rects, style: instruction || style });
+  if (old) return alreadyThere(old);
+  const retry = () => runRewrite({ text, page, rects }, style, instruction, { again });
+  if (!needAi("chat", retry)) return;
   const pending = { id: `pending-${Date.now()}`, page, rects, kind: "rewrite", overlay: true, pending: true, quote: text };
   if (!S().annotsOn) setAnnotationsOn(true);
   app.set((s) => ({ pendingNotes: [...s.pendingNotes, pending] }));
@@ -1206,12 +1238,12 @@ export async function runRewrite({ text, page, rects }, style, instruction = "")
     const note = makeNote({ page, quote: text, note: out, kind: "rewrite", rects, overlay: true, style: instruction || style });
     // The reader just asked for it: show it, even if pages are set to show the original.
     if (prefs().pageText === "original") note.show = "changed";
-    await changeBook(book.id, (b) => b.notes.push(note));
+    await changeBook(book.id, (b) => putNote(b, note));
     toast(t("rw.done"), "success");
     return note;
   } catch (e) {
     done();
-    if (!offerModel("chat", e, () => runRewrite({ text, page, rects }, style, instruction)).fix) toast(e.message, "error");
+    if (!offerModel("chat", e, retry).fix) toast(e.message, "error");
     throw e;
   }
 }
@@ -1237,15 +1269,18 @@ export function deleteNote(id) {
 }
 
 export async function summarize(from, to) {
-  if (!needAi("chat", () => summarize(from, to))) return;
   const book = S().book;
   from = Math.max(1, from);
   to = Math.min(viewer.numPages, Math.max(from, to));
+  const quote = from === to ? "" : t("kb.pagesRange", { from, to });
+  const old = findSame(book.notes, { kind: "summary", page: from, quote, lang: prefs().targetLang });
+  if (old) return alreadyThere(old).note;
+  if (!needAi("chat", () => summarize(from, to))) return;
   const text = await viewer.getRangeText(from, to);
   if (!text.trim()) throw new Error(t("listen.noText"));
   try {
     const out = await ai.chat(summaryMessages({ text, lang: prefs().targetLang, bookTitle: book.title, from, to }));
-    await keepResult(book.id, { page: from, note: out, kind: "summary", lang: prefs().targetLang || detectLanguage(out) || "", quote: from === to ? "" : t("kb.pagesRange", { from, to }) });
+    await keepResult(book.id, { page: from, note: out, kind: "summary", lang: prefs().targetLang || detectLanguage(out) || "", quote });
     toast(t("kb.saved", { page: from }), "success");
     return out;
   } catch (e) {

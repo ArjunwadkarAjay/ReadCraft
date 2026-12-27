@@ -97,7 +97,7 @@ export function ExplainTab() {
   const x = useStore((s) => s.explain);
   const [loading, run] = useBusy();
   const [summing, runSum] = useBusy();
-  const redo = () => quiet(A.runExplain(x.quote || null, x.page, x.rects));
+  const redo = () => quiet(A.runExplain(x.quote || null, x.page, x.rects, { again: true }));
   return (
     <>
       <div className="tab-cta">

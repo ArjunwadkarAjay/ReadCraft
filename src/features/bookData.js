@@ -2,6 +2,7 @@
 // to a file, and import such a file into a book, adding to or replacing what's
 // there. Plain functions on the book record; no UI.
 import { langName } from "../config.js";
+import { findCopy } from "./knowledge.js";
 
 export const FORMAT = "readcraft.bookdata.v1";
 
@@ -121,11 +122,10 @@ export function importData(book, data, parts, mode = "merge") {
   book.translations ??= [];
   book.stories ??= [];
   let added = 0;
-  const sameNote = (a, b) => a.id === b.id || (a.page === b.page && a.kind === b.kind && a.quote === b.quote && a.note === b.note);
   const addNotes = (list) => {
     for (const n of list || []) {
       if (!n || typeof n.page !== "number") continue;
-      if (book.notes.some((x) => sameNote(x, n))) continue;
+      if (book.notes.some((x) => x.id === n.id) || findCopy(book.notes, n)) continue;
       book.notes.push({ tags: [], rects: [], createdAt: new Date().toISOString(), ...n, id: book.notes.some((x) => x.id === n.id) || !n.id ? crypto.randomUUID() : n.id });
       added++;
     }

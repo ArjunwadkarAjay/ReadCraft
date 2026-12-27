@@ -970,4 +970,12 @@ export default {
   "hub.langSame": "Same as my question",
   "hub.more": "Ask a question",
   "hub.none": "Your notes, explanations and summaries will be collected here, book by book.",
+  "dup.highlight": "Already highlighted.",
+  "dup.note": "This note is already there · p.{page}",
+  "dup.explanation": "Already explained. This is the saved one · p.{page}",
+  "dup.translation": "Already translated. This is the saved one · p.{page}",
+  "dup.rewrite": "Already rewritten this way · p.{page}",
+  "dup.summary": "There's already a summary · p.{page}",
+  "dup.qa": "This answer is already in your notes · p.{page}",
+  "dup.show": "Show",
 };
