@@ -497,9 +497,10 @@ export function StoryTab({ active }) {
   useStore((s) => s.rev);
   const [range, setRange] = useState({ from: 1, to: 1 });
   useEffect(() => {
-    if (active) setRange({ from: page, to: page });
+    // The whole book by default; the range can be narrowed below.
+    if (active) setRange({ from: 1, to: numPages || page });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, book?.id]);
+  }, [active, book?.id, numPages]);
   const stories = book?.stories || [];
   const make = () => {
     const from = Number(range.from) || page;

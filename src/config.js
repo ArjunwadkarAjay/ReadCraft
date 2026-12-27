@@ -129,6 +129,12 @@ function migrate(s) {
   for (const k of ["apiKey", "clientId", "folderId"]) delete s.storage.gdrive[k];
   delete g.uploadPdfs;
   delete s.storage.gdrive.uploadPdfs;
+  // A saved language the app doesn't offer would leave the dropdown on its first
+  // option (English) while the app uses the stored code: fall back to the defaults.
+  const r = s.reading || {};
+  const known = (code) => LANGUAGES.some(([c]) => c === code);
+  if (!known(r.targetLang)) r.targetLang = "hi-IN";
+  if (!known(r.sourceLang)) r.sourceLang = "en-IN";
   return s;
 }
 
