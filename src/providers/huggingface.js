@@ -1,17 +1,19 @@
-// Hugging Face Inference text-to-image (e.g. black-forest-labs/FLUX.1-schnell).
+// Hugging Face text-to-image through the official client, which routes each model to a
+// provider that hosts it live (see models.js). The old hf-inference endpoint has retired these models.
+import { InferenceClient } from "@huggingface/inference";
+import { defaultModel, modelsFor } from "./models.js";
+
 export function createHuggingFaceProvider(conn) {
   if (!conn.apiKey) throw new Error(`Add a Hugging Face token for “${conn.name}” in Settings → Connections.`);
-  const base = (conn.baseUrl || "https://router.huggingface.co/hf-inference/models").replace(/\/$/, "");
+  const client = new InferenceClient(conn.apiKey);
+
   return {
     limits: {},
-    async image({ prompt, model = "black-forest-labs/FLUX.1-schnell" }) {
-      const res = await fetch(`${base}/${model}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${conn.apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ inputs: prompt }),
-      });
-      if (!res.ok) throw new Error(`Hugging Face: ${res.status} ${await res.text()}`);
-      return URL.createObjectURL(await res.blob());
+    async image({ prompt, model }) {
+      const chosen = model || defaultModel("huggingface", "image");
+      const provider = modelsFor("huggingface", "image").find((m) => m.id === chosen)?.provider || "fal-ai";
+      const blob = await client.textToImage({ model: chosen, inputs: prompt, provider });
+      return URL.createObjectURL(blob);
     },
   };
 }

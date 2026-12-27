@@ -423,12 +423,13 @@ $("#source-lang").addEventListener("change", (e) => setPref("sourceLang", e.targ
 $("#pref-level").addEventListener("change", (e) => setPref("level", e.target.value));
 $("#listen-continue").addEventListener("change", (e) => setPref("autoContinue", e.target.checked));
 
+// Story range defaults to the whole book.
 function syncRanges() {
   if (!state.book) return;
-  for (const id of ["story-from", "story-to"]) {
-    $(`#${id}`).value = viewer.currentPage || 1;
-    $(`#${id}`).max = viewer.numPages;
-  }
+  for (const id of ["story-from", "story-to"]) $(`#${id}`).max = viewer.numPages;
+  $("#story-from").value = 1;
+  $("#story-to").value = viewer.numPages || 1;
+  clampPanels();
 }
 
 function resetPanels() {
@@ -555,6 +556,7 @@ async function runExplain(quote, page, button) {
       ai.chat(explainMessages({ text: quote || pageText, context: quote ? pageText : "", level: prefs().level, lang: prefs().targetLang, bookTitle: title() })),
     );
     state.explain = { text: out, page, quote: quote || "" };
+    addNote({ page, quote: quote || "", note: out, kind: "explanation", lang: prefs().targetLang }, { silent: true });
     showResult("explain", { quote: quote || "", html: md(out) });
   } catch (e) {
     showResult("explain", { quote: quote || "", error: e.message });
@@ -592,6 +594,9 @@ async function runTranslate(text, page, button) {
     if (!text) {
       state.book.translations = state.book.translations.filter((x) => !(x.page === page && x.lang === target));
       state.book.translations.push({ page, lang: target, text: out, createdAt: tr.createdAt });
+      // Keep one translation note per page and language, so it shows on the page's notes.
+      state.book.notes = state.book.notes.filter((n) => !(n.kind === "translation" && n.page === page && n.lang === target));
+      addNote({ page, note: out, kind: "translation", lang: target }, { silent: true });
       persistSoon();
     }
   } catch (e) {
@@ -663,7 +668,8 @@ async function runListen(text, { continuePages = prefs().autoContinue, lang = pr
     status.textContent = t("listen.done");
     if (continuePages && text == null && page < viewer.numPages) {
       viewer.goTo(page + 1);
-      runListen(null, { continuePages, lang, page: page + 1 });
+      // Use the language selected now, so a change made while reading applies to the next page.
+      runListen(null, { continuePages, lang: prefs().targetLang, page: page + 1 });
     }
   } catch (e) {
     setListening(false);
@@ -689,6 +695,7 @@ $("#chat-form").addEventListener("submit", async (e) => {
       askMessages({ question: q, pageText: await pageTextForAI(viewer.currentPage), knowledge: knowledgeAsText(state.book, { max: 3000 }), history: state.chat.slice(-6), lang: prefs().targetLang, bookTitle: title(), page: viewer.currentPage }),
     );
     state.chat.push({ role: "user", content: q }, { role: "assistant", content: answer });
+    addNote({ page: viewer.currentPage, quote: q, note: answer, kind: "qa", lang: prefs().targetLang }, { silent: true });
     pending.classList.remove("pending");
     pending.innerHTML = `${md(answer)}<div class="msg-actions"><button class="icon-btn xs" data-save data-tip="${esc(t("act.save"))}" aria-label="${esc(t("act.save"))}">${icon("bookmarkPlus", 16)}</button><button class="icon-btn xs" data-copy data-tip="${esc(t("common.copy"))}" aria-label="${esc(t("common.copy"))}">${icon("copy", 16)}</button></div>`;
     $("[data-save]", pending).addEventListener("click", () => addNote({ page: viewer.currentPage, quote: q, note: answer, kind: "qa", lang: prefs().targetLang }));
@@ -708,8 +715,14 @@ $$("[data-q]").forEach((b) =>
 );
 
 // ================= Knowledge =================
-function addNote(fields) {
+// Same page, kind, language and text is saved once. Generated results pass { silent: true }.
+function addNote(fields, { silent = false } = {}) {
   const note = makeNote(fields);
+  const dup = state.book.notes.some((n) => n.page === note.page && n.kind === note.kind && n.lang === note.lang && n.quote === note.quote && n.note === note.note);
+  if (dup) {
+    if (!silent) toast(t("note.already"), "info");
+    return;
+  }
   state.book.notes.push(note);
   persistSoon();
   viewer.setHighlights(state.book.notes.filter((n) => n.rects?.length));
@@ -831,12 +844,57 @@ function renderStorySetup() {
   $("#story-styles").innerHTML = STORY_STYLES.map(([emoji, key], i) => `<button class="style-chip ${state.storyStyle === i ? "active" : ""}" data-s="${i}"><span>${emoji}</span>${esc(t(key))}</button>`).join("");
   $$("#story-styles [data-s]").forEach((b) => b.addEventListener("click", () => ((state.storyStyle = Number(b.dataset.s)), renderStorySetup())));
 }
+// Panels can't exceed the number of pages in the range (and PANEL_MAX overall).
+const PANEL_MAX = 12;
+const storyPageCount = () => {
+  const from = Number($("#story-from").value) || 1;
+  const to = Number($("#story-to").value) || from;
+  return Math.max(1, to - from + 1);
+};
+const panelLimit = () => Math.min(PANEL_MAX, storyPageCount());
+
+function renderPanelChoices() {
+  const max = panelLimit();
+  const custom = ![3, 4, 6].includes(state.storyPanels);
+  $$("#story-panels button").forEach((b) => {
+    if (b.dataset.v === "custom") {
+      b.classList.toggle("active", custom);
+      b.textContent = custom ? String(state.storyPanels) : t("story.custom");
+    } else {
+      b.disabled = Number(b.dataset.v) > max;
+      b.classList.toggle("active", state.storyPanels === Number(b.dataset.v));
+    }
+  });
+}
+
+function clampPanels() {
+  const max = panelLimit();
+  if (state.storyPanels > max) state.storyPanels = max;
+  renderPanelChoices();
+}
+
 $$("#story-panels button").forEach((b) =>
-  b.addEventListener("click", () => {
-    state.storyPanels = Number(b.dataset.v);
-    $$("#story-panels button").forEach((x) => x.classList.toggle("active", x === b));
+  b.addEventListener("click", async () => {
+    if (b.dataset.v === "custom") {
+      const max = panelLimit();
+      const typed = await ask({ title: t("story.panels"), message: t("story.panelsAsk", { max }), input: String(state.storyPanels), ok: t("common.ok") });
+      if (typed === null) return;
+      const n = Math.round(Number(typed));
+      if (!Number.isFinite(n) || n < 1) return;
+      if (n > max) toast(t("story.panelsMax", { max }), "info");
+      state.storyPanels = Math.min(max, n);
+    } else {
+      state.storyPanels = Number(b.dataset.v);
+    }
+    renderPanelChoices();
   }),
 );
+$("#story-whole").addEventListener("click", () => {
+  $("#story-from").value = 1;
+  $("#story-to").value = viewer.numPages || 1;
+  clampPanels();
+});
+["story-from", "story-to"].forEach((id) => $(`#${id}`).addEventListener("change", clampPanels));
 
 async function runStory(text, from, to, button) {
   $("#story-setup").hidden = true;

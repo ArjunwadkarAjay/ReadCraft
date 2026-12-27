@@ -1,3 +1,5 @@
+import { CLOSED_CATALOG_TYPES, defaultModel, statusOf } from "./providers/models.js";
+
 // Settings live in localStorage. Build-time defaults come from VITE_* env vars
 // (non-secret only). API keys are entered by the user and never leave the browser
 // except in requests to the provider they belong to.
@@ -79,9 +81,32 @@ function merge(base, over) {
 let settings = load();
 const listeners = new Set();
 
+// Reading languages must be a code the dropdowns offer. A stored value that isn't
+// (for example from an older version or an imported backup) would leave the dropdown
+// showing its first option (English) while the app uses the bad code.
+function sanitizeReading(s) {
+  const codes = LANGUAGES.map(([c]) => c);
+  const r = s.reading;
+  if (!codes.includes(r.targetLang)) r.targetLang = "hi-IN";
+  if (r.sourceLang !== "auto" && !codes.includes(r.sourceLang)) r.sourceLang = "en-IN";
+  return s;
+}
+
+// A feature must always have a model the app can call. For closed catalogues, a saved model
+// that is no longer in the list (or an empty one) becomes the default, so calls don't fail with a retired model.
+function sanitizeRouting(s) {
+  for (const [cap, route] of Object.entries(s.routing || {})) {
+    const conn = s.connections.find((c) => c.id === route?.connection);
+    if (!conn) continue;
+    const closed = CLOSED_CATALOG_TYPES.includes(conn.type);
+    if (!route.model || (closed && !statusOf(conn.type, cap, route.model))) route.model = defaultModel(conn.type, cap);
+  }
+  return s;
+}
+
 function load() {
   try {
-    return merge(defaults(), JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"));
+    return sanitizeRouting(sanitizeReading(merge(defaults(), JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"))));
   } catch {
     return defaults();
   }

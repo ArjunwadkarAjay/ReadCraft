@@ -1,7 +1,8 @@
 // Settings: sectioned, changes apply immediately.
 //   Appearance · AI providers · Features · Reading · Storage & data · About
 import { CAPABILITIES, CONNECTION_TYPES, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
-import { SARVAM_CHAT_MODELS, SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS, SARVAM_VOICES } from "../providers/sarvam.js";
+import { SARVAM_VOICES } from "../providers/sarvam.js";
+import { defaultModel, modelsFor, STATUS_LABEL, statusOf } from "../providers/models.js";
 import { UI_LANGS, currentLocale, hasLocale, isBuiltin, t } from "../i18n/index.js";
 import { isDesktop } from "../platform.js";
 import { storageKind, local } from "../storage/local.js";
@@ -10,17 +11,6 @@ import { $, $$, busy, esc, formatBytes, hue, langOptions, toast } from "./dom.js
 import { confirmAsk, openMenu } from "./dialogs.js";
 import { icon } from "./icons.js";
 
-const MODEL_HINTS = {
-  sarvam: { chat: SARVAM_CHAT_MODELS, translate: SARVAM_TRANSLATE_MODELS, tts: SARVAM_TTS_MODELS },
-  "openai-compatible": {
-    chat: ["openai/gpt-4o-mini", "gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct", "llama3.2"],
-    translate: ["openai/gpt-4o-mini", "gpt-4o-mini"],
-    tts: ["gpt-4o-mini-tts", "tts-1"],
-    image: ["gpt-image-1", "dall-e-3"],
-  },
-  huggingface: { image: ["black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"] },
-  browser: {},
-};
 const VOICE_HINTS = { sarvam: SARVAM_VOICES, "openai-compatible": ["alloy", "nova", "shimmer", "echo", "onyx", "fable"] };
 const SECTIONS = [
   ["appearance", "palette"],
@@ -184,7 +174,7 @@ function providers() {
           <div class="grid2">
             ${field(t("prov.name"), `<input data-f="name" value="${esc(c.name)}" />`)}
             ${field(t("prov.type"), `<select data-f="type">${Object.entries(CONNECTION_TYPES).map(([k, d]) => `<option value="${k}" ${k === c.type ? "selected" : ""}>${esc(d.label)}</option>`).join("")}</select>`)}
-            ${type.needsKey ? field(t("prov.baseUrl"), `<input data-f="baseUrl" value="${esc(c.baseUrl)}" placeholder="${c.type === "sarvam" ? "https://api.sarvam.ai" : "https://…/v1"}" />`, c.type === "sarvam" ? t("prov.baseUrlHint") : "") : ""}
+            ${type.needsKey && c.type !== "huggingface" ? field(t("prov.baseUrl"), `<input data-f="baseUrl" value="${esc(c.baseUrl)}" placeholder="${c.type === "sarvam" ? "https://api.sarvam.ai" : "https://…/v1"}" />`, c.type === "sarvam" ? t("prov.baseUrlHint") : "") : ""}
             ${type.needsKey ? field(t("prov.key"), `<div class="secret"><input data-f="apiKey" type="password" autocomplete="off" spellcheck="false" value="${esc(c.apiKey)}" placeholder="••••••••" /><button type="button" class="icon-btn" data-reveal data-tip="${esc(t("prov.show"))}" aria-label="${esc(t("prov.show"))}">${icon("eye", 18)}</button></div>`) : ""}
           </div>
           <div class="row end"><button class="btn ghost danger" data-del="${i}">${icon("trash", 16)}<span>${esc(t("common.remove"))}</span></button></div>
@@ -255,7 +245,13 @@ function features() {
     .map(([cap, meta]) => {
       const r = s.routing[cap];
       const type = s.connections.find((c) => c.id === r.connection)?.type;
-      const hints = MODEL_HINTS[type]?.[cap] || [];
+      const models = modelsFor(type, cap);
+      // Closed catalogues always show a model that is in the list, so the dropdown and the app agree.
+      const current = r.model && (statusOf(type, cap, r.model) || !["sarvam", "huggingface"].includes(type)) ? r.model : defaultModel(type, cap);
+      const modelOptions = models
+        .map((m) => `<option value="${esc(m.id)}" ${m.id === current ? "selected" : ""}>${esc(m.id)} — ${esc(t(`model.${m.status}`))}${m.note ? ` · ${esc(m.note)}` : ""}</option>`)
+        .join("");
+      const customOption = current && !models.some((m) => m.id === current) ? `<option value="${esc(current)}" selected>${esc(current)} — ${esc(t("model.custom"))}</option>` : "";
       const options =
         `<option value="">${esc(t("feat.off"))}</option>` +
         s.connections.filter((c) => CONNECTION_TYPES[c.type].capabilities.includes(cap)).map((c) => `<option value="${c.id}" ${c.id === r.connection ? "selected" : ""}>${esc(c.name)}</option>`).join("");
@@ -264,7 +260,7 @@ function features() {
         <div class="feat-text"><strong>${esc(t(meta.label))}</strong><small>${esc(t(meta.hint))}</small></div>
         <div class="feat-controls">
           ${field(t("feat.provider"), `<select data-r="connection">${options}</select>`)}
-          ${r.connection && type !== "browser" ? field(t("feat.model"), `<input data-r="model" list="dl-${cap}" value="${esc(r.model || "")}" /><datalist id="dl-${cap}">${hints.map((m) => `<option value="${m}">`).join("")}</datalist>`) : ""}
+          ${r.connection && type !== "browser" ? field(t("feat.model"), `<select data-r="model">${modelOptions}${customOption}</select>`) : ""}
           ${cap === "tts" && VOICE_HINTS[type] ? field(t("feat.voice"), `<input data-r="voice" list="dl-voice" value="${esc(r.voice || "")}" /><datalist id="dl-voice">${VOICE_HINTS[type].map((v) => `<option value="${v}">`).join("")}</datalist>`) : ""}
         </div>
       </div>`;
@@ -279,7 +275,7 @@ function bindFeatures(dlg) {
       r[inp.dataset.r] = inp.value.trim() || (inp.dataset.r === "connection" ? null : "");
       if (inp.dataset.r === "connection") {
         const type = s.connections.find((c) => c.id === r.connection)?.type;
-        r.model = MODEL_HINTS[type]?.[cap]?.[0] || "";
+        r.model = defaultModel(type, cap);
         if (cap === "tts") r.voice = VOICE_HINTS[type]?.[0] || "";
         commit();
         render();
