@@ -77,7 +77,7 @@ function defaults() {
     // Sarvam's EmbeddingGemma 2 by default; it runs once a Sarvam key is added.
     search: { meaning: "sarvam", model: "" },
     fallbackChatModel: env.VITE_OPENAI_MODEL || "openai/gpt-4o-mini",
-    reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true, pageText: "changed" },
+    reading: { targetLang: "hi-IN", level: "simple", sourceLang: "en-IN", autoContinue: true, pageText: "changed", pageRead: { auto: true, engine: "device", lang: "auto" } },
     appearance: { mode: "light", uiLang: "en" },
     storage: {
       // The library always lives on this device first (IndexedDB, or files on desktop).

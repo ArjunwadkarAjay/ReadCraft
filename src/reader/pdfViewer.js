@@ -42,6 +42,10 @@ export async function loadBookText(bytes, format = "pdf") {
   return { numPages: book.pages.length, pageText: async (n) => book.pages[n - 1]?.text || "", destroy: async () => {} };
 }
 
+// A PDF opened without showing it, and pdf.js's drawing operators (for docai.js).
+export const openPdfDoc = (bytes) => pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+export const PDF_OPS = pdfjsLib.OPS;
+
 // Page text from a PDF without showing it (used by jobs that run in the background).
 export async function loadPdfText(bytes) {
   const task = pdfjsLib.getDocument({ data: bytes.slice() });
@@ -207,6 +211,7 @@ export class PdfViewer {
       el.innerHTML = `<div class="page-num">${n}</div>`;
       this.container.appendChild(el);
       this.pages[n] = { el, rendered: false, size: sizeOf(n) };
+      this.applyReadState(n);
       this.sizeSlot(n);
       this.renderObserver.observe(el);
       this.pageObserver.observe(el);
@@ -335,6 +340,26 @@ export class PdfViewer {
       box.append(d);
     }
     layer.append(box);
+  }
+
+  // Whether pages without usable text have been read yet: { n: "done" | "busy" | "wait" | "todo" },
+  // shown as a small label on the page (see .pdf-page[data-read] in style.css).
+  setReadStates(states = {}, labels = {}) {
+    this.readStates = states;
+    this.readLabels = labels;
+    for (let n = 1; n < this.pages.length; n++) this.applyReadState(n);
+  }
+  applyReadState(n) {
+    const el = this.pages[n]?.el;
+    const st = this.flow ? null : this.readStates?.[n];
+    if (!el) return;
+    if (st) {
+      el.dataset.read = st;
+      el.dataset.readLabel = this.readLabels?.[st] || "";
+    } else {
+      delete el.dataset.read;
+      delete el.dataset.readLabel;
+    }
   }
 
   // Which pages have no usable text (see docai.js). Pages on screen keep their drawing.
