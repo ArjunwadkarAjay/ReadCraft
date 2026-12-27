@@ -132,7 +132,14 @@ export async function readPages(bytes, pageNums, { conn, language, signal, onPro
   const base = (conn.baseUrl || "https://api.sarvam.ai").replace(/\/$/, "");
   const call = async (path, init = {}) => {
     for (let attempt = 0; ; attempt++) {
-      const res = await fetch(`${base}${path}`, { ...init, signal, headers: { "api-subscription-key": conn.apiKey, ...(init.headers || {}) } });
+      let res;
+      try {
+        res = await fetch(`${base}${path}`, { ...init, signal, headers: { "api-subscription-key": conn.apiKey, ...(init.headers || {}) } });
+      } catch (e) {
+        // The browser gives no detail for a request that never got a response: usually CORS or a network block.
+        if (e?.name === "AbortError") throw e;
+        throw new Error(`Couldn't reach Sarvam Document AI from this browser (${new URL(base).host}). It may be blocked by CORS or the network. Settings → AI providers → baseUrl can point to your own proxy.`);
+      }
       if (res.status === 429 && attempt < 4) {
         await wait(Math.min(60, Number(res.headers.get("Retry-After")) || 5 * (attempt + 1)) * 1000, signal);
         continue;
