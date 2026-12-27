@@ -1172,7 +1172,7 @@ export async function downloadEditedPdf(id = S().book?.id) {
 // ---------- downloading books and folders ----------
 // A PDF has "edits" when it has highlights, notes on the page, drawings, text
 // boxes or a rotation: those can be written into the downloaded copy.
-const hasEdits = (b) => (b.format || "pdf") === "pdf" && Boolean(b.marks?.length || b.rotation || b.notes?.some((n) => n.rects?.length && (n.kind === "highlight" || n.kind === "note")));
+const hasEdits = (b) => (b.format || "pdf") === "pdf" && Boolean(b.marks?.length || b.rotation || b.notes?.some((n) => (n.note || "").trim() || (n.quote || "").trim() || n.rects?.length));
 const fileName = (title) => title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "book";
 
 async function bookFile(book, withEdits) {

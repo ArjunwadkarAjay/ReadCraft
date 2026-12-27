@@ -10,7 +10,12 @@ const hex = (c) => {
   const n = parseInt(m[1], 16);
   return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 };
-const HL = { highlight: "#ffd54a", note: "#9fd3ff" };
+// Colour per kind of note (the app's own colours for highlights and notes).
+const COLOR = { highlight: "#ffd54a", note: "#9fd3ff", explanation: "#b8f0c8", translation: "#d9c8ff", qa: "#ffd1a8", summary: "#f5b8c8", rewrite: "#ffe08a", story: "#c8e6ff" };
+const rgbNums = (c) => {
+  const n = parseInt(/^#?([0-9a-f]{6})$/i.exec(c || "")?.[1] || "ffd54a", 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+};
 
 // Text drawn to a transparent PNG, wrapped like the app does. Size in points.
 function textPicture(text, { size, color, maxWidth }) {
@@ -56,7 +61,8 @@ export async function pdfWithEdits(bytes, book) {
   const pages = pdf.getPages();
   const extra = book.rotation || 0;
   const marks = book.marks || [];
-  const hls = (book.notes || []).filter((n) => n.rects?.length && (n.kind === "highlight" || n.kind === "note"));
+  // Every note goes into the file: highlights as highlight annotations, notes on a page as sticky notes.
+  const notes = (book.notes || []).filter((n) => (n.note || "").trim() || (n.quote || "").trim() || n.rects?.length);
   for (let i = 0; i < pages.length; i++) {
     const page = pages[i], n = i + 1;
     const own = page.getRotation().angle || 0;
@@ -68,23 +74,46 @@ export async function pdfWithEdits(bytes, book) {
       const [a, b] = rotPoint([x, y], unrot(own));
       return [box.x + a * W, box.y + H - b * H];
     };
-    for (const h of hls.filter((h) => h.page === n)) {
-      for (const r of h.rects) {
-        const u = rotRect(r, unrot(own));
-        page.drawRectangle({ x: box.x + u.x * W, y: box.y + H - (u.y + u.h) * H, width: u.w * W, height: u.h * H, color: hex(HL[h.kind]), opacity: 0.4 });
-      }
-      // The note written on it: a comment any PDF reader shows (an icon by the highlight).
-      if (h.note?.trim()) {
-        const u = rotRect(h.rects[0], unrot(own));
-        const x = box.x + Math.min(1, u.x + u.w) * W, y = box.y + H - u.y * H;
+    const pt = (nx, ny) => [box.x + nx * W, box.y + H - ny * H];
+    let sticky = 0;
+    for (const h of notes.filter((x) => x.page === n)) {
+      const body = [h.quote ? `“${h.quote.trim()}”` : "", (h.note || "").trim()].filter(Boolean).join("\n\n") || h.kind;
+      const color = COLOR[h.kind] || COLOR.highlight;
+      if (h.rects?.length) {
+        const quads = [], xs = [], ys = [];
+        for (const r of h.rects) {
+          const u = rotRect(r, unrot(own));
+          if (h.kind === "highlight" || h.kind === "note") {
+            page.drawRectangle({ x: box.x + u.x * W, y: box.y + H - (u.y + u.h) * H, width: u.w * W, height: u.h * H, color: hex(color), opacity: 0.4 });
+          }
+          // QuadPoints: top-left, top-right, bottom-left, bottom-right
+          const corners = [pt(u.x, u.y), pt(u.x + u.w, u.y), pt(u.x, u.y + u.h), pt(u.x + u.w, u.y + u.h)];
+          for (const [x, y] of corners) (quads.push(x, y), xs.push(x), ys.push(y));
+        }
+        const annot = pdf.context.obj({
+          Type: "Annot",
+          Subtype: "Highlight",
+          Rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+          QuadPoints: quads,
+          C: rgbNums(color),
+          Contents: PDFHexString.fromText(body),
+          T: PDFHexString.fromText("ReadCraft"),
+          Subj: PDFHexString.fromText(h.kind),
+          F: 4,
+        });
+        page.node.addAnnot(pdf.context.register(annot));
+      } else {
+        // A note on the page (explanation, translation, answer, summary): a sticky note in the top-right margin.
+        const top = box.y + H - 28 - sticky++ * 26;
         const annot = pdf.context.obj({
           Type: "Annot",
           Subtype: "Text",
-          Rect: [x, y - 18, x + 18, y],
-          Contents: PDFHexString.fromText(h.note.trim()),
+          Rect: [box.x + W - 28, top - 20, box.x + W - 8, top],
+          Contents: PDFHexString.fromText(body),
           T: PDFHexString.fromText("ReadCraft"),
-          Name: "Comment",
-          C: h.kind === "note" ? [0.62, 0.83, 1] : [1, 0.84, 0.29],
+          Subj: PDFHexString.fromText(h.kind),
+          Name: "Note",
+          C: rgbNums(color),
           F: 4,
         });
         page.node.addAnnot(pdf.context.register(annot));
