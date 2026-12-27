@@ -95,3 +95,13 @@ halfway keeps what was read.
 - E-books (EPUB, Kindle, comics): only PDFs are checked.
 - On-device reading doesn't describe pictures or keep tables as rows; use
   Document AI for those pages.
+
+## Seeing the original page
+
+Every page that was read has a badge in its top corner (✓ Text read ▾). Tap it to choose how the page is shown:
+
+- **Page with read text** (the default): the page as scanned. Copying, search, read aloud and Explain use the text that was read.
+- **Original page**: exactly as in the file, with its own text, as if it had never been read.
+- **Show the read text**: the text that was read is drawn over the page, to check it.
+
+The same menu reads that one page again with Sarvam Document AI. The text already read stays until Sarvam's reading arrives, so nothing is lost if it fails. On a page that couldn't be read clearly, the badge offers Sarvam for that page.

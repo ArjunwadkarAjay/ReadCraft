@@ -62,11 +62,13 @@ export async function loadPdfText(bytes) {
 }
 
 export class PdfViewer {
-  constructor(container, { onPageChange, onScaleChange, onAnnotation, peekHint, onMarks } = {}) {
+  constructor(container, { onPageChange, onScaleChange, onAnnotation, peekHint, onMarks, onReadChip } = {}) {
     this.onMarks = onMarks; // ({ op: "add"|"update"|"remove", mark }) when the reader draws or types
     this.peekHint = peekHint; // () => text shown on hovering an overlay
     this.container = container;
     this.onAnnotation = onAnnotation; // (id, button element) when an icon or overlay on the page is tapped
+    this.onReadChip = onReadChip; // (page, button element) when a read page's badge is tapped
+    this.pageViews = {}; // page → "original" (the file's own text) | "text" (the read text shown) | unset
     this.onPageChange = onPageChange;
     this.onScaleChange = onScaleChange;
     this.scale = 1.25;
@@ -275,6 +277,7 @@ export class PdfViewer {
     this.pages = [];
     this.textCache.clear();
     this.readPages = {};
+    this.pageViews = {};
     this.container.innerHTML = "";
   }
 
@@ -361,6 +364,44 @@ export class PdfViewer {
       delete el.dataset.read;
       delete el.dataset.readLabel;
     }
+    if (this.pageViews[n]) el.dataset.view = this.pageViews[n];
+    else delete el.dataset.view;
+    this.placeChip(n);
+  }
+
+  // Read pages (and pages that couldn't be read) get a badge that opens a menu:
+  // see the original page, show the read text, or read it again.
+  placeChip(n) {
+    const el = this.pages[n]?.el;
+    if (!el) return;
+    el.querySelector(":scope > .read-chip")?.remove();
+    const st = el.dataset.read;
+    if (!this.onReadChip || (st !== "done" && st !== "unclear")) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "read-chip";
+    b.dataset.state = st;
+    const view = this.pageViews[n];
+    b.textContent = `${(view && this.readLabels?.[`view.${view}`]) || el.dataset.readLabel} ▾`;
+    b.setAttribute("aria-haspopup", "menu");
+    b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    b.addEventListener("click", (e) => (e.stopPropagation(), this.onReadChip(n, b)));
+    el.append(b);
+  }
+
+  // How a read page is shown: unset (the page's picture, with the read text
+  // under it for selecting), "original" (the file's own text, as if never read)
+  // or "text" (the read text shown over the page, to check it).
+  setPageView(n, view) {
+    const was = this.pageViews[n];
+    if (view) this.pageViews[n] = view;
+    else delete this.pageViews[n];
+    this.textCache.delete(n);
+    if ((was === "original") !== (view === "original") && this.pages[n]?.rendered) this.release(n);
+    this.applyReadState(n);
+  }
+  resetPageViews() {
+    this.pageViews = {};
   }
 
   // Which pages have no usable text (see docai.js). Pages on screen keep their drawing.
@@ -434,9 +475,10 @@ export class PdfViewer {
       }
       el.replaceChildren(canvas, hlLayer, textLayerEl, this.marks.makeLayer(n), this.makeAnnotLayer());
       el.insertAdjacentHTML("beforeend", `<div class="page-num">${n}</div>`);
+      this.placeChip(n);
       // A page read with OCR or Document AI because its own text was missing or
       // unreadable: use only the text that was read, so selecting it gives real words.
-      const replaced = this.readPages[n]?.blocks && this.readPages[n].kind !== "figure";
+      const replaced = this.readPages[n]?.blocks && this.readPages[n].kind !== "figure" && this.pageViews[n] !== "original";
       if (replaced) this.addReadLayer(textLayerEl, n, viewport);
       else await new pdfjsLib.TextLayer({ textContentSource: await page.getTextContent(), container: textLayerEl, viewport }).render();
       enableTextSelection(textLayerEl);
@@ -623,7 +665,7 @@ export class PdfViewer {
 
   async getPageText(n) {
     if (this.flow) return this.flow.pages[n - 1]?.text || "";
-    if (this.readPages[n]?.text) return this.readPages[n].text;
+    if (this.readPages[n]?.text && this.pageViews[n] !== "original") return this.readPages[n].text;
     if (this.textCache.has(n)) return this.textCache.get(n);
     const page = await this.pdf.getPage(n);
     const tc = await page.getTextContent();
