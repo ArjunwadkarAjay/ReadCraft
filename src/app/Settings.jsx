@@ -2,7 +2,7 @@
 //   Appearance · AI providers · Features · Reading · Storage & data · Desktop app · About
 import { useEffect, useState } from "react";
 import { SearchSettings } from "./Search.jsx";
-import { CAPABILITIES, CONNECTION_TYPES, DEVICE, DEVICE_ENGINES, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
+import { SITE, CAPABILITIES, CONNECTION_TYPES, DEVICE, DEVICE_ENGINES, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
 import { SARVAM_CHAT_MODELS, SARVAM_OCR_MODELS, SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS, SARVAM_VOICES } from "../providers/sarvam.js";
 import { currentLocale, t } from "../i18n/index.js";
 import { ocrLanguages } from "../reader/ocr.js";
@@ -662,6 +662,10 @@ function About() {
           </li>
         ))}
       </ul>
+      <p className="about-legal">
+        <a href={`${SITE}privacy/`} target="_blank" rel="noopener">{t("about.privacy")}</a>
+        <a href={`${SITE}terms/`} target="_blank" rel="noopener">{t("about.terms")}</a>
+      </p>
       <Btn
         id="run-setup"
         icon="sparkles"
