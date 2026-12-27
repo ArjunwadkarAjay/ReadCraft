@@ -37,7 +37,9 @@ name are public by design, and Google treats a desktop client's "secret" as publ
 1. **APIs & Services → OAuth consent screen** (in newer consoles: **Google Auth Platform
    → Branding / Audience / Data access**).
 2. User type **External**. App name `ReadCraft`, your support email, and the app's home
-   page: `https://arjunwadkarajay.github.io/ReadCraft/`. Under authorised domains add
+   page: `https://arjunwadkarajay.github.io/ReadCraft/`. Privacy policy:
+   `https://arjunwadkarajay.github.io/ReadCraft/privacy/`. Terms of service:
+   `https://arjunwadkarajay.github.io/ReadCraft/terms/`. Under authorised domains add
    `arjunwadkarajay.github.io`.
 3. **Scopes / Data access → Add or remove scopes**: add only
    `https://www.googleapis.com/auth/drive.file` ("See, edit, create and delete only the

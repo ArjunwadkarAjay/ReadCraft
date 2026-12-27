@@ -1614,3 +1614,6 @@ input[type="radio"]:focus-visible { outline: 2px solid var(--accent); outline-of
 /* "Show the read text": the read words drawn over a pale sheet, where they were found */
 .pdf-page[data-view="text"] .textLayer .read-layer { background: #fff; }
 .pdf-page[data-view="text"] .textLayer .read-word, .pdf-page[data-view="text"] .textLayer .read-block { color: #111; }
+
+.about-legal { display: flex; justify-content: center; gap: 16px; margin: 0; font-size: 0.9rem; }
+.about-legal a { color: inherit; }

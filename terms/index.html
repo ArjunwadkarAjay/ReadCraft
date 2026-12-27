@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" data-mode="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Terms of service · ReadCraft</title>
+    <meta name="description" content="The terms for using the ReadCraft website and desktop app." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>" />
+    <script>
+      // Use the theme saved by the app, before first paint.
+      try {
+        const a = JSON.parse(localStorage.getItem("readcraft.settings.v1") || "{}").appearance || {};
+        const dark = a.mode === "dark" || ((!a.mode || a.mode === "system") && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.mode = dark ? "dark" : "light";
+      } catch {}
+    </script>
+  </head>
+  <body class="landing">
+    <header class="l-nav">
+      <a class="brand" href="../"><span class="logo"><i data-icon="logo" data-size="20"></i></span><span>ReadCraft</span></a>
+      <a class="btn primary" href="../app/" target="readcraft-app" data-open-app><span>Open the app</span><i data-icon="arrowRight" data-size="18"></i></a>
+    </header>
+
+    <main>
+      <article class="l-legal">
+        <h1>Terms of service</h1>
+        <p class="l-legal-date">Last updated: <time datetime="2026-12-27">27 December 2026</time></p>
+        <p class="l-lead">ReadCraft is a free, open-source reader. By using the website or the desktop app, you agree to these terms.</p>
+
+        <h2>The software</h2>
+        <p>ReadCraft's code is licensed under the <a href="https://github.com/ArjunwadkarAjay/ReadCraft/blob/main/LICENSE">Apache License 2.0</a>. You may use, change and share the code under that licence, and nothing here takes those rights away.</p>
+
+        <h2>Your books and notes</h2>
+        <ul>
+          <li>What you add and make in ReadCraft stays yours. We claim no rights to it and never receive it.</li>
+          <li>Add only books and files you have the right to use, including the right to send their text to the AI providers you choose.</li>
+          <li>Keep your own backups. Your library lives on your device and in the storage you connect, and we can't recover it. A forgotten passphrase can't be recovered either.</li>
+        </ul>
+
+        <h2>Services you connect</h2>
+        <p>AI providers, Google Drive and GitHub are separate services with their own terms. You are responsible for following them, for keeping your keys safe, and for anything those services charge you. Prices shown in ReadCraft are estimates.</p>
+
+        <h2>AI results</h2>
+        <p>Explanations, translations, summaries, answers, stories and text read from scans are made by AI and can be wrong or incomplete. Check anything important against the original. They are not medical, legal, financial or other professional advice.</p>
+
+        <h2>Fair use</h2>
+        <p>Don't use ReadCraft to break the law, to infringe anyone's rights, or to misuse the services it connects to.</p>
+
+        <h2>No warranty</h2>
+        <p>ReadCraft is provided “as is”, without warranties of any kind. It may change, have faults or stop being available at any time.</p>
+
+        <h2>Liability</h2>
+        <p>As far as the law allows, the people who make ReadCraft are not liable for any loss that comes from using it or being unable to use it, including lost data and charges from services you connect. Nothing in these terms limits rights that the law says can't be limited.</p>
+
+        <h2>Privacy</h2>
+        <p>The <a href="../privacy/">privacy policy</a> explains what stays on your device and what is sent to the services you connect.</p>
+
+        <h2>Changes and questions</h2>
+        <p>If these terms change, the new version and its date appear on this page. Using ReadCraft after that means you accept it. For questions, open an <a href="https://github.com/ArjunwadkarAjay/ReadCraft/issues">issue on GitHub</a>.</p>
+      </article>
+    </main>
+
+    <footer class="l-foot">
+      <span>ReadCraft · Apache-2.0</span>
+      <nav class="l-foot-links" aria-label="More">
+        <a href="../privacy/">Privacy policy</a>
+        <a href="../terms/">Terms of service</a>
+        <a href="https://github.com/ArjunwadkarAjay/ReadCraft"><i data-icon="github" data-size="16"></i> Source on GitHub</a>
+      </nav>
+    </footer>
+    <script type="module" src="/src/landing/landing.js"></script>
+  </body>
+</html>

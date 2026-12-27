@@ -165,6 +165,9 @@ function migrate(s) {
 
 export const getSettings = () => settings;
 
+// The public website, for links that must also work from the desktop app.
+export const SITE = "https://arjunwadkarajay.github.io/ReadCraft/";
+
 // Sign-in app identifiers: public values (not secrets) set at build time with
 // VITE_* variables, unless overridden in Settings → Storage → Advanced.
 const BUILD_OAUTH = {
