@@ -22,6 +22,6 @@ export const PADDLE_MODELS = {
   thai: { name: "th_PP-OCRv5_mobile_rec", rev: "1d4adbbafb1034a2fd6618498575b81ea7b69f69", bytes: 7891015, langs: "tha" },
 };
 
-// The model for a language, or null: PaddleOCR has none for it (Kannada,
-// Malayalam, Bengali, Gujarati, Punjabi, Odia, Hebrew, ...).
+// The model for a language, or null: PaddleOCR has none for it, and
+// Tesseract reads it instead.
 export const paddleModelFor = (lang) => Object.keys(PADDLE_MODELS).find((k) => PADDLE_MODELS[k].langs.split(" ").includes(lang)) || null;

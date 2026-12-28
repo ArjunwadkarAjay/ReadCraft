@@ -1,6 +1,6 @@
 // PaddleOCR in the browser (@paddleocr/paddleocr-js): the default way to read
 // pages on this device. ocr.js calls this, and hands the languages PaddleOCR
-// has no model for (Kannada, Bengali, Gujarati, ...) to Tesseract.
+// has no model for (see PADDLE_MODELS) to Tesseract.
 //
 // The engine runs in a worker. Its models (one to find lines, 10 MB, and one
 // per writing system to read them, 8 to 21 MB) come from Hugging Face the first

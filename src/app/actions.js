@@ -1235,7 +1235,7 @@ export function fitReaders(choices, { lang, pages = 0, figures = 0, sarvamReady 
   const ok = (v) => v !== avoid && out.find((c) => c.value === v && !c.disabled);
   const tables = pages > 0 && figures > pages / 2;
   const paddleReads = !guess || Boolean(paddleModelFor(guess));
-  // PaddleOCR has no model for some languages (Kannada, Bengali, …): it hands them to Tesseract.
+  // PaddleOCR has no model for some languages: it hands them to Tesseract.
   const paddle = out.find((c) => c.value === "device:");
   if (paddle && !paddleReads) paddle.hint = t("read.paddleHandsOn", { lang: name });
   const order = [

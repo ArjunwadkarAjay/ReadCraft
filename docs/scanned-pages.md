@@ -39,9 +39,10 @@ button in the top bar shows how it's going.
 
 - **On this device with PaddleOCR**, the default. It has models for Latin-script
   languages, Chinese, Japanese, Hindi, Marathi, Nepali and Sanskrit, Tamil,
-  Telugu, Arabic, Urdu and Persian, Korean, Cyrillic, Greek and Thai. Pages in other
-  languages (Kannada, Malayalam, Bengali, Gujarati, Punjabi, Odia, Hebrew, ...)
-  are read with Tesseract by themselves.
+  Telugu, Arabic, Urdu and Persian, Korean, Cyrillic, Greek and Thai. Pages in
+  languages it has no model for are read with Tesseract by themselves. Settings
+  lists those languages from PaddleOCR's model table (`src/reader/paddleModels.js`),
+  so the list stays right when a model is added.
 - **On this device with Tesseract**: faster on clean pages, much weaker on poor scans.
 - **On this device with IBM Docling** ([Granite-Docling 258M](https://huggingface.co/ibm-granite/granite-docling-258M)
   through Transformers.js): finds headings and keeps tables as rows. English and
@@ -88,10 +89,10 @@ browser tells them):
    language is one Docling reads: IBM Docling.
 3. A small device (under 4 GB or 4 cores): Tesseract, the lightest.
 4. PaddleOCR has a model for the language: PaddleOCR.
-5. It has none (Kannada, Bengali, …): Tesseract, or Sarvam when a key is set.
+5. It has none for the language: Tesseract, or Sarvam when a key is set.
 
 Ways that can't run are shown but can't be picked, with the reason ("Not
-available for Kannada", "Needs at least 8 GB of memory"). When a page is read
+available for <language>", "Needs at least 8 GB of memory"). When a page is read
 again, the way it was read last time is not the suggestion. The language list defaults to the
 book's language, or Hindi for an old-font book whose language is English.
 

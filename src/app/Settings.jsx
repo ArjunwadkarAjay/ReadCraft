@@ -5,7 +5,7 @@ import { SearchSettings } from "./Search.jsx";
 import { SITE, CAPABILITIES, CONNECTION_TYPES, DEVICE, DEVICE_ENGINES, LANGUAGES, getSettings, resetSettings, saveSettings } from "../config.js";
 import { SARVAM_CHAT_MODELS, SARVAM_OCR_MODELS, SARVAM_TRANSLATE_MODELS, SARVAM_TTS_MODELS, SARVAM_VOICES } from "../providers/sarvam.js";
 import { currentLocale, t } from "../i18n/index.js";
-import { ocrLanguages } from "../reader/ocr.js";
+import { ocrLangFor, ocrLanguages, paddleMissing } from "../reader/ocr.js";
 import { LanguagePicker } from "./LanguagePicker.jsx";
 import { host, isDesktop, platformName } from "../platform.js";
 import { storageKind, local } from "../storage/local.js";
@@ -345,7 +345,7 @@ export function FeatureRow({ cap, meta, s, setR, onProviders = () => app.set({ s
           </Field>
         )}
       </div>
-      {cap === "ocr" && <p className="feat-status">{t(onDevice ? `feat.ocr.${r.model === "tesseract" ? "tesseract" : "paddle"}` : type === "sarvam" ? "feat.ocr.sarvam" : "feat.ocr.vision", { name: conn?.name })}</p>}
+      {cap === "ocr" && <p className="feat-status">{t(onDevice ? `feat.ocr.${r.model in DEVICE_ENGINES && r.model ? r.model : "paddle"}` : type === "sarvam" ? "feat.ocr.sarvam" : "feat.ocr.vision", { name: conn?.name, langs: paddleList() })}</p>}
       {(status || !ready.length) && !onDevice && (
         <p className={`feat-status ${status?.[0] || "warn"}`} role="status">
           {status?.[0] === "ok" && <Icon name="check" size={14} />}
@@ -745,4 +745,14 @@ export function Settings() {
       </div>
     </Modal>
   );
+}
+
+// Some of the languages PaddleOCR has no model for, the reader's own first.
+function paddleList() {
+  const locale = currentLocale();
+  const r = getSettings().reading || {};
+  const lang = r.pageRead?.lang && r.pageRead.lang !== "auto" ? r.pageRead.lang : ocrLangFor(r.sourceLang && r.sourceLang !== "auto" ? r.sourceLang : locale);
+  const names = paddleMissing(locale, lang);
+  const shown = names.slice(0, 5);
+  return new Intl.ListFormat(locale, { type: "conjunction" }).format(names.length > shown.length ? [...shown, t("feat.ocr.more", { n: names.length - shown.length })] : shown);
 }

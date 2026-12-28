@@ -50,15 +50,24 @@ function nameOf(code, locale) {
   return v ? `${base} (${v})` : base;
 }
 
-// [code, label] for a select: the book's language first, then Indian
-// languages, then the rest by name.
 // A Tesseract code's name in the app's language.
 export const ocrLangName = (code, locale = "en") => (CODES[code] ? nameOf(code, locale) : code);
 
+// [code, label] for a select: the book's language first, then Indian
+// languages, then the rest by name.
 export function ocrLanguages(locale = "en", first) {
   const all = Object.keys(CODES).map((c) => [c, nameOf(c, locale)]);
   const rank = (c) => (c === first ? 0 : INDIAN.includes(c) ? 1 + INDIAN.indexOf(c) / 100 : 2);
   return all.sort((a, b) => rank(a[0]) - rank(b[0]) || a[1].localeCompare(b[1], locale));
+}
+
+// Names of languages PaddleOCR has no model for (Tesseract reads them), in the
+// app's language, the one given first: worked out from PaddleOCR's model list,
+// so it stays right when models are added. Older and vertical forms are left out.
+export function paddleMissing(locale = "en", first) {
+  return ocrLanguages(locale, first)
+    .filter(([c]) => !/_(old|vert|frak)$|^(enm|frm|grc)$/.test(c) && !paddleModelFor(c))
+    .map(([, name]) => name);
 }
 
 // App language code ("hi", "zh-Hant", "od") → Tesseract code.
@@ -87,7 +96,7 @@ export const scriptOf = (lang) => (NON_LATIN.has(lang) ? Object.keys(SCRIPTS).fi
 // Find which writing system pages are in (Tesseract's script detection, which
 // needs no language model), then the language for it: the book's own if it is
 // written that way, else the main one. Many books are set to the app's default
-// language, so this is what makes "Automatic" work for, say, a Kannada scan.
+// language, so this is what makes "Automatic" work for a scan in a language other than the book's.
 export async function detectLang(pdf, pageNums, hint) {
   const { createWorker } = await import("tesseract.js");
   const w = await createWorker("osd", 0, { legacyCore: true, legacyLang: true });
