@@ -10,7 +10,7 @@ import { DRAW_COLORS, rotateBook, setDraw, undoMark, clearMarksOnPage, downloadE
 import { candidates } from "../reader/docai.js";
 import { chooseModelFor, hideJob, pauseJob, resumeJob } from "./jobs.js";
 import { openJobs } from "./Jobs.jsx";
-import { findNote, addNote, attachViewer, deleteNote, showOnPage, showsChanged, displayLang, goTo, stepPage, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, updateNote, viewer } from "./actions.js";
+import { findNote, addNote, attachViewer, backToVoice, deleteNote, showOnPage, showsChanged, displayLang, goTo, stepPage, runExplain, runListen, runRewrite, runStory, runTranslate, setAnnotationsOn, setPanel, setPref, setZoom, showTab, stopListening, updateNote, viewer } from "./actions.js";
 import { REWRITE_STYLES } from "../features/prompts.js";
 import { Icon, IconBtn, Markdown, LangOptions } from "./ui.jsx";
 import { AskTab, ExplainTab, KnowledgeTab, ListenTab, StoryTab, TranslateTab } from "./Tabs.jsx";
@@ -623,6 +623,26 @@ function ScanNotice() {
   );
 }
 
+// What is being read aloud, when the Listen panel isn't there to say it or the
+// reader has moved to another place in the book.
+function NowReading() {
+  const listening = useStore((s) => s.listening);
+  const page = useStore((s) => s.listenPage);
+  const away = useStore((s) => s.listenAway);
+  const panel = useStore((s) => s.panelOpen && s.tab === "listen");
+  if (!listening || (panel && !away)) return null;
+  return (
+    <div className="now-reading glass" id="now-reading" role="status">
+      <button type="button" className="now-reading-main" id="now-reading-go" onClick={() => (away ? backToVoice() : showTab("listen"))}>
+        <Icon name="headphones" size={16} />
+        <span>{page ? t("listen.nowPage", { page }) : t("listen.now")}</span>
+        {away && <strong>{t("listen.back")}</strong>}
+      </button>
+      <IconBtn className="xs" id="now-reading-stop" icon="stop" size={15} tip={t("listen.stop")} tipPos="bottom" onClick={stopListening} />
+    </div>
+  );
+}
+
 export function ReaderView({ hidden }) {
   const open = useStore((s) => s.panelOpen);
   const stageRef = useRef(null);
@@ -651,6 +671,7 @@ export function ReaderView({ hidden }) {
         <div id="viewer" className="viewer" ref={viewerRef} />
         <ScanNotice />
         <FindBar />
+        <NowReading />
         <Dock />
         <DrawBar />
         <SelectionToolbar stageRef={stageRef} panelRef={panelRef} />

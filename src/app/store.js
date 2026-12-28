@@ -69,6 +69,8 @@ export const app = createStore({
   listenFix: null, // { capability, retry } when another model could fix it
   listenParts: [],
   listenIndex: -1,
+  listenPage: null, // the page being read aloud; null for a selection
+  listenAway: false, // the reader moved elsewhere while listening: the book stops following
   kbFilter: "all",
   storyPanels: 4,
   storyStyle: 0,

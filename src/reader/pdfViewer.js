@@ -10,7 +10,7 @@ import { enableTextSelection } from "./textSelection.js";
 import { attachPinchZoom } from "./pinchZoom.js";
 import { rotRect, unrot } from "./geometry.js";
 import { MarkLayer } from "./marks.js";
-import { drawFindMarks } from "./findMarks.js";
+import { drawFindMarks, textSpot } from "./findMarks.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -670,6 +670,30 @@ export class PdfViewer {
       this.currentPage = target;
       this.onPageChange?.(target, this.pdf.numPages);
     }
+  }
+
+  // Keep the words being read aloud on screen: `share` (0..1) of page n's text.
+  // covered: pixels at the bottom hidden by the phone's sheet. With move: false
+  // it only says whether they are in view.
+  followText(n, share, { covered = 0, move = true } = {}) {
+    const slot = this.pages[n];
+    const c = this.container;
+    if (!slot || !c.clientHeight) return false; // the reader isn't on screen
+    const box = c.getBoundingClientRect();
+    const spot = slot.rendered && textSpot(slot.el, share);
+    if (!spot) {
+      // Still being drawn, or a page without text: show the page.
+      const here = this.pageAtView() === n;
+      if (!here && move) this.goTo(n);
+      return here;
+    }
+    const view = box.height - covered;
+    const page = slot.el.getBoundingClientRect();
+    const seen = (spot.top >= box.top + view * 0.08 && spot.bottom <= box.top + view * 0.72) || (page.top >= box.top - 1 && page.bottom <= box.top + view + 1);
+    if (seen || !move) return seen;
+    if (this.currentPage !== n && share < 0.05) this.goTo(n); // a new page: from its top
+    else c.scrollTo({ top: c.scrollTop + spot.top - box.top - view * 0.22, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    return true;
   }
 
   async getPageText(n) {

@@ -90,7 +90,10 @@ export const ai = {
       route = {};
     }
     const parts = chunkText(text, provider.limits.tts || 2400);
+    const total = parts.reduce((n, p) => n + p.length, 0) || 1;
     let current = null;
+    let said = 0; // characters in the parts already heard
+    let playing = 0; // and in the one playing
     let stopped = false;
     const done = (async () => {
       let next = parts.length ? provider.tts({ text: parts[0], lang, voice: route.voice, model: route.model }) : null;
@@ -100,13 +103,18 @@ export const ai = {
         next = i + 1 < parts.length ? provider.tts({ text: parts[i + 1], lang, voice: route.voice, model: route.model }) : null;
         onProgress?.(i + 1, parts.length);
         if (stopped) break;
+        playing = parts[i].length;
         await current.play();
+        said += playing;
+        playing = 0;
         current.dispose?.();
       }
     })();
     return {
       parts,
       done,
+      // How far into the text the voice is, 0..1.
+      at: () => Math.min(1, (said + playing * (current?.at?.() || 0)) / total),
       stop() {
         stopped = true;
         current?.stop();

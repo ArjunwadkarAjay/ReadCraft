@@ -135,6 +135,10 @@ export default {
   "listen.preparing": "{lang} आवाज़ तैयार हो रही है…",
   "listen.readingPage": "पेज {page} · भाग {i} / {n}",
   "listen.readingSel": "चयन · भाग {i} / {n}",
+  "listen.skipPage": "पेज {page} पर पढ़ने के लिए पाठ नहीं है। आगे बढ़ रहे हैं…",
+  "listen.nowPage": "पेज {page} पढ़ा जा रहा है",
+  "listen.now": "पढ़ा जा रहा है",
+  "listen.back": "वहीं लौटें",
   "listen.noText": "इस पेज पर पढ़ने लायक टेक्स्ट नहीं है (शायद यह स्कैन की गई तस्वीर है)।",
 
   "ask.empty": "इस किताब या अपने नोट्स के बारे में कुछ भी पूछें। जवाब उन पेजों का हवाला देते हैं जहाँ से वे आते हैं।",

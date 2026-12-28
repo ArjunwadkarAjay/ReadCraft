@@ -61,3 +61,26 @@ function breaks(n) {
   end.setStartAfter(n);
   return !end.toString();
 }
+
+// Where on screen a share (0..1) of the page's text is: { top, bottom }, or null.
+export function textSpot(pageEl, share) {
+  const root = pageEl.querySelector(":scope > .textLayer, :scope > .flow-page");
+  if (!root) return null;
+  const nodes = [];
+  let total = 0;
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.data.trim()) continue;
+    nodes.push(n);
+    total += n.data.length;
+  }
+  if (!total) return null;
+  let left = Math.min(0.999, share) * total;
+  const n = nodes.find((x) => (left -= x.data.length) < 0) || nodes.at(-1);
+  const i = Math.max(0, Math.min(n.data.length - 1, Math.floor(left + n.data.length)));
+  const range = document.createRange();
+  range.setStart(n, i);
+  range.setEnd(n, i + 1);
+  const r = range.getBoundingClientRect();
+  return r.height ? r : n.parentElement.getBoundingClientRect();
+}

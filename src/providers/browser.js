@@ -8,7 +8,14 @@ export function createBrowserProvider() {
       u.lang = lang;
       const voice = speechSynthesis.getVoices().find((v) => v.lang?.replace("_", "-").startsWith(lang.split("-")[0]));
       if (voice) u.voice = voice;
+      // Where the voice is: from its word events, or guessed from the time for
+      // voices that send none (about 14 letters a second).
+      let word = 0;
+      let began = 0;
+      u.onstart = () => (began = Date.now());
+      u.onboundary = (e) => (word = e.charIndex);
       return {
+        at: () => (word ? word / text.length : began ? Math.min(0.95, ((Date.now() - began) / 1000) * (14 / text.length)) : 0),
         play: () =>
           new Promise((resolve, reject) => {
             u.onend = () => resolve();

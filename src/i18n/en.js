@@ -147,6 +147,10 @@ export default {
   "listen.preparing": "Preparing the {lang} voice…",
   "listen.readingPage": "Page {page} · part {i} of {n}",
   "listen.readingSel": "Selection · part {i} of {n}",
+  "listen.skipPage": "Page {page} has no text to read. Going on…",
+  "listen.nowPage": "Reading page {page}",
+  "listen.now": "Reading aloud",
+  "listen.back": "Back to it",
   "listen.noText": "No readable text on this page (it may be a scanned image).",
 
   // ask

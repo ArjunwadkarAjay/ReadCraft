@@ -149,6 +149,11 @@ export function attachViewer(el) {
   viewer.setAnnotationsVisible(S().annotsOn);
   // Search reads the open book's text from the viewer instead of the file again.
   search.configure({ live: (id) => (S().book?.id === id && viewer?.numPages ? viewer : null) });
+  // Moving by hand while listening: stop following the voice (see followVoice).
+  const moved = () => leaveVoice();
+  for (const type of ["wheel", "touchmove"]) el.addEventListener(type, moved, { passive: true });
+  el.addEventListener("pointerdown", (e) => e.target === el && moved()); // its scrollbar
+  el.addEventListener("keydown", (e) => ["ArrowUp", "ArrowDown", " ", "Home", "End"].includes(e.key) && moved());
   // A card opened from an icon belongs to that spot on the page: close it on scroll.
   el.addEventListener("scroll", () => S().annot && app.set({ annot: null }), { passive: true });
   return viewer;
@@ -380,6 +385,7 @@ export function closeBook() {
 // The reader may have only just been asked to show; scroll once it has rendered.
 export function goTo(n) {
   if (!viewer) return;
+  leaveVoice(n);
   viewer.goTo(n);
   requestAnimationFrame(() => requestAnimationFrame(() => viewer.goTo(n)));
 }
@@ -563,30 +569,75 @@ export async function runTranslate(text, page = viewer.currentPage, rects = [], 
 // ---------- Listen ----------
 let speaking = null;
 let listenRun = 0;
+
+// The book follows the voice: down the page as it is read, and on to the next
+// one. It stops when the reader moves by hand, and follows again once the words
+// being read are back in view, or from "Back to it" (NowReading in Reader.jsx).
+let followTimer;
+function followVoice() {
+  clearInterval(followTimer);
+  const tick = () => {
+    const { listening, listenPage: page, listenAway: away, annot, toolbar, draw, palette } = S();
+    if (!listening || !page) return clearInterval(followTimer);
+    if (annot || toolbar || draw || palette) return; // busy on the page: don't move it
+    const sheet = phone() && S().panelOpen ? document.querySelector("#panel")?.getBoundingClientRect() : null;
+    const covered = sheet ? Math.max(0, viewer.container.getBoundingClientRect().bottom - sheet.top) : 0;
+    const seen = viewer.followText(page, speaking?.at() || 0, { covered, move: !away });
+    if (away && seen) app.set({ listenAway: false });
+  };
+  followTimer = setInterval(tick, 700);
+  tick();
+}
+function leaveVoice(page) {
+  const s = S();
+  if (s.listening && s.listenPage) app.set({ listenAway: page !== s.listenPage });
+}
+export function backToVoice() {
+  app.set({ listenAway: false });
+  viewer.goTo(S().listenPage);
+  followVoice();
+}
+
 export function stopListening() {
   const p = speaking;
   speaking = null;
   listenRun++;
   p?.stop();
   if (S().listening) app.set({ listenStatus: t("listen.stopped") });
-  app.set({ listening: false });
+  app.set({ listening: false, listenPage: null, listenAway: false });
 }
 
 // text: something to say as it is (in `lang`, or found from it). Without it, the
 // page is read: in its own language, or translated first when another is chosen.
-export async function runListen(text, { continuePages = prefs().autoContinue, lang, page = viewer.currentPage } = {}) {
+// continuePages: go on to the next pages (left out: as the switch says when the
+// page ends). turned: this page follows the one just read.
+export async function runListen(text, { continuePages, lang, page = viewer.currentPage, turned = false } = {}) {
   const retry = () => runListen(text, { continuePages, lang, page });
   if (!needAi("tts", retry)) return;
+  // Someone reading another page than the one that just ended is left there.
+  const away = turned && S().listenAway && ![page - 1, page].includes(viewer.currentPage);
   stopListening();
   const run = listenRun;
   const on = () => run === listenRun;
-  showTab("listen");
-  app.set({ listening: true, listenError: "", listenFix: null, listenParts: [], listenIndex: -1 });
+  // Not again for each page: on a phone the panel would come back over the book.
+  if (!turned) showTab("listen");
+  app.set({ listening: true, listenPage: text == null ? page : null, listenAway: away, listenError: "", listenFix: null, listenParts: [], listenIndex: -1 });
+  if (text == null) followVoice();
+  const next = () => {
+    if (text == null && page < viewer.numPages && (continuePages ?? prefs().autoContinue)) return runListen(null, { continuePages, page: page + 1, turned: true });
+    app.set({ listening: false, listenPage: null, listenAway: false, listenStatus: t("listen.done") });
+  };
   let capability = "tts";
   try {
     let speakText = text ?? (await viewer.getPageText(page));
     if (!on()) return;
-    if (!speakText.trim()) throw new Error(t("listen.noText"));
+    if (!speakText.trim()) {
+      if (!turned) throw new Error(t("listen.noText"));
+      // A picture or blank page on the way: show it for a moment and go on.
+      app.set({ listenStatus: t("listen.skipPage", { page }) });
+      await new Promise((r) => setTimeout(r, 1800));
+      return on() ? next() : undefined;
+    }
     const own = detectLanguage(speakText);
     let say = lang || own;
     if (text == null) {
@@ -595,7 +646,7 @@ export async function runListen(text, { continuePages = prefs().autoContinue, la
       say = target || source;
       if (target && target !== source) {
         const cached = S().book.translations.find((x) => x.page === page && x.lang === target);
-        if (!cached && !needAi("translate", retry)) return app.set({ listening: false, listenStatus: "" });
+        if (!cached && !needAi("translate", retry)) return app.set({ listening: false, listenPage: null, listenStatus: "" });
         app.set({ listenStatus: t("listen.translating", { page, lang: displayLang(target) }) });
         capability = "translate";
         speakText = cached?.text || (await ai.translate(speakText, { source, target }));
@@ -615,13 +666,9 @@ export async function runListen(text, { continuePages = prefs().autoContinue, la
     await p.done;
     if (speaking !== p) return;
     speaking = null;
-    app.set({ listening: false, listenStatus: t("listen.done") });
-    if (continuePages && text == null && page < viewer.numPages) {
-      viewer.goTo(page + 1);
-      runListen(null, { continuePages, page: page + 1 });
-    }
+    next();
   } catch (e) {
-    if (on()) app.set({ listening: false, listenError: e.message, listenFix: offerModel(capability, e, retry).fix || null });
+    if (on()) app.set({ listening: false, listenPage: null, listenError: e.message, listenFix: offerModel(capability, e, retry).fix || null });
   }
 }
 
@@ -725,7 +772,7 @@ export async function openFind(q, { page, exact = false } = {}) {
   const i = Math.max(0, hits.findIndex((h) => h.page >= (page || viewer.currentPage)));
   app.set({ find: { q, hits, i, loading: false, n: run } });
   viewer.setFind(pattern(q), hits[i]);
-  if (hits.length) viewer.revealFind();
+  if (hits.length) leaveVoice(), viewer.revealFind();
   else if (exact) goTo(page);
 }
 export function typeFind(q) {
@@ -737,6 +784,7 @@ export function stepFind(d) {
   if (!f?.hits.length) return;
   const i = (f.i + d + f.hits.length) % f.hits.length;
   app.set({ find: { ...f, i } });
+  leaveVoice();
   viewer.setFind(pattern(f.q), f.hits[i]);
   viewer.revealFind();
 }

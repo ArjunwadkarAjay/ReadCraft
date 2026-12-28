@@ -1698,3 +1698,14 @@ dialog.palette::backdrop { overflow: hidden; overscroll-behavior: contain; }
 .viewer.finding .annot-over { visibility: hidden; }
 .hl.flash { animation: hl-flash 800ms ease-in-out 2; }
 @keyframes hl-flash { 50% { background: rgb(255 128 0 / 0.55); } }
+
+/* What is being read aloud, on the page */
+.now-reading { position: absolute; z-index: 7; top: 12px; left: 16px; display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 4px; border-radius: 999px; font-size: 0.84rem; animation: fade-down var(--med) var(--ease); }
+.now-reading-main { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--ink); font: inherit; padding: 6px 8px 6px 10px; border-radius: 999px; cursor: pointer; }
+.now-reading-main:hover { background: var(--accent-soft); }
+.now-reading-main strong { text-decoration: underline; text-underline-offset: 3px; }
+.stage:has(.now-reading) .scan-notice { top: 66px; }
+@media (max-width: 640px) {
+  .stage:has(.find-bar) .now-reading { top: 66px; }
+  .stage:has(.find-bar):has(.now-reading) .scan-notice { top: 118px; }
+}

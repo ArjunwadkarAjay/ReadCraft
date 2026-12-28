@@ -61,6 +61,8 @@ export function clipFromBlob(blob) {
       audio.onended?.();
     },
     dispose: () => URL.revokeObjectURL(url),
+    // how much of it has been heard, 0..1
+    at: () => (audio.duration > 0 && Number.isFinite(audio.duration) ? audio.currentTime / audio.duration : 0),
   };
 }
 
