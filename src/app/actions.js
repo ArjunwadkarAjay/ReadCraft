@@ -18,7 +18,9 @@ import * as search from "../search/index.js";
 import { matches, pattern } from "../search/find.js";
 import { DOC_PRICE_PER_PAGE } from "../providers/sarvam.js";
 import * as docai from "../reader/docai.js";
-import { ocrLanguages, ocrLangFor } from "../reader/ocr.js";
+import { ocrLangName, ocrLanguages, ocrLangFor } from "../reader/ocr.js";
+import { paddleModelFor } from "../reader/paddleModels.js";
+import { doclingReads } from "../reader/docling.js";
 import { embedder } from "../search/embed.js";
 import { t } from "../i18n/index.js";
 import { resolvedMode } from "../ui/theme.js";
@@ -1075,7 +1077,7 @@ async function runReading(book, list, { job, reader, lang, check, pdf, ctl, onBu
   try {
     if (engine === "device") {
       const { ocrPages } = await import("../reader/ocr.js");
-      await ocrPages(pdf, list, { engine: reader.model || "paddle", lang, hint: ocrLangFor(prefs().sourceLang), signal: ctl.signal, onProgress: busy, onPages, onEngine: (e) => (name = DEVICE_ENGINES[e === "tesseract" ? e : ""]) });
+      await ocrPages(pdf, list, { engine: reader.model || "paddle", lang, hint: ocrLangFor(prefs().sourceLang), signal: ctl.signal, onProgress: busy, onPages, onEngine: (e) => (name = DEVICE_ENGINES[e === "paddle" ? "" : e]) });
     } else {
       const bytes = await local.getFile(book.id);
       if (!bytes) throw new Error(t("err.missingFile"));
@@ -1181,14 +1183,18 @@ export async function readWithDocAi(pages) {
   if (o.chosen || current.engine === "vision") return start(current, lang);
   const sarvam = ai.pageReader({ engine: "sarvam" });
   const parts = [count("scan") && t("read.partScan", { n: count("scan") }), count("garbled") && t("read.partGarbled", { n: count("garbled") }), count("figure") && t("read.partFigure", { n: count("figure") })].filter(Boolean);
-  const answer = await ask({
-    title: t("docai.title"),
-    message: `${pages ? t("read.onePage", { page: pages.join(", ") }) : t("read.summary", { n: list.length, parts: parts.join(", ") })}\n\n${t("read.remember")}`,
-    choices: [
+  const choices = fitReaders(
+    [
       ...Object.entries(DEVICE_ENGINES).map(([m, name]) => ({ value: `device:${m}`, label: t("read.deviceWith", { name }), hint: t(`read.hint.${m || "paddle"}`) })),
       { value: "sarvam", label: t("read.sarvam"), hint: sarvam.ready ? t("read.sarvamHint", { cost: readCost(list.length) }) : t("read.sarvamNoKey") },
     ],
-    choice: current.engine === "sarvam" || (sarvam.ready && count("figure") > list.length / 2) ? "sarvam" : `device:${current.engine === "device" ? current.model : ""}`,
+    { lang, pages: list.length, figures: count("figure"), sarvamReady: sarvam.ready },
+  );
+  const answer = await ask({
+    title: t("docai.title"),
+    message: `${pages ? t("read.onePage", { page: pages.join(", ") }) : t("read.summary", { n: list.length, parts: parts.join(", ") })}\n\n${t("read.remember")}`,
+    choices,
+    choice: choices.find((c) => c.recommended)?.value || `device:${current.engine === "device" ? current.model : ""}`,
     select: { for: (c) => c.startsWith("device"), label: t("read.lang"), options: [["auto", t("read.langAuto")], ...ocrLanguages(currentLocale())], value: lang },
     ok: t("docai.go", { n: list.length }),
   });
@@ -1205,6 +1211,50 @@ export async function readWithDocAi(pages) {
   });
   await start(ai.pageReader(), answer.select || lang);
 }
+// What this computer can take: memory (GB, where the browser says) and processor cores.
+export function deviceInfo() {
+  const nav = globalThis.navigator || {};
+  return { memory: nav.deviceMemory || null, cores: nav.hardwareConcurrency || null };
+}
+
+// Mark the ways to read (choices with values "device:", "device:tesseract",
+// "device:docling", "sarvam") for these pages and this computer: the one that
+// suits best is "recommended", with why; those that can't be used here are
+// disabled, with why. lang: the language to read (a Tesseract code, or "auto":
+// then the book's). avoid: the way a page was just read with.
+export function fitReaders(choices, { lang, pages = 0, figures = 0, sarvamReady = false, avoid } = {}) {
+  const dev = deviceInfo();
+  const guess = !lang || lang === "auto" ? ocrLangFor(prefs().sourceLang) : lang;
+  const name = guess ? ocrLangName(guess, currentLocale()) : "";
+  const weak = (dev.memory && dev.memory < 4) || (dev.cores && dev.cores < 4);
+  const strong = dev.cores >= 8 && (!dev.memory || dev.memory >= 8);
+  const out = choices.map((c) => ({ ...c }));
+  const docling = out.find((c) => c.value === "device:docling");
+  if (docling && lang && lang !== "auto" && !doclingReads(lang)) Object.assign(docling, { disabled: true, hint: t("read.noLangHint", { lang: ocrLangName(lang, currentLocale()) }) });
+  else if (docling && dev.memory && dev.memory < 8) Object.assign(docling, { disabled: true, hint: t("read.doclingNoMemory") });
+  const ok = (v) => v !== avoid && out.find((c) => c.value === v && !c.disabled);
+  const tables = pages > 0 && figures > pages / 2;
+  const paddleReads = !guess || Boolean(paddleModelFor(guess));
+  // PaddleOCR has no model for some languages (Kannada, Bengali, …): it hands them to Tesseract.
+  const paddle = out.find((c) => c.value === "device:");
+  if (paddle && !paddleReads) paddle.hint = t("read.paddleHandsOn", { lang: name });
+  const order = [
+    tables && sarvamReady && ["sarvam", t("read.whySarvamTables")],
+    tables && strong && guess && doclingReads(guess) && ["device:docling", t("read.whyDocling")],
+    weak && ["device:tesseract", t("read.whyLight")],
+    paddleReads && guess && ["device:", t("read.whyPaddle", { lang: name })],
+    !paddleReads && ["device:tesseract", t("read.whyTesseract", { lang: name })],
+    !paddleReads && sarvamReady && ["sarvam", t("read.whySarvamLang", { lang: name })],
+    paddleReads && ["device:", t("read.whyPaddleAny")],
+    paddleReads && ["device:tesseract", t("read.whySecond")],
+    sarvamReady && ["sarvam", t("read.whySecond")],
+  ].filter(Boolean);
+  const [pick, why] = order.find(([v]) => ok(v)) || [];
+  const best = pick && out.find((c) => c.value === pick);
+  if (best) Object.assign(best, { recommended: true, why });
+  return out;
+}
+
 // What Sarvam charges for n pages, in rupees.
 export const readCost = (n) => (n * DOC_PRICE_PER_PAGE).toFixed(2);
 // "Read with Sarvam · ₹0.50", or "Read with <provider>".
@@ -1241,18 +1291,24 @@ export async function ocrPage(n) {
   if (!book) return;
   if (S().reading[book.id] || openReadJob(book.id)) return toast(t("docai.busy"), "info");
   const last = (await docai.saved(book.id)).pages[n];
-  const used = !last ? null : last.engine === "device" ? `device:${last.by === "paddle" ? "" : "tesseract"}` : last.engine === "vision" ? "vision" : "sarvam";
+  const used = !last ? null : last.engine === "device" ? `device:${last.by === "paddle" ? "" : last.by === "docling" ? "docling" : "tesseract"}` : last.engine === "vision" ? "vision" : "sarvam";
   const ways = [
     ...Object.entries(DEVICE_ENGINES).map(([model, name]) => [`device:${model}`, ai.pageReader({ engine: "device", model }), t("read.deviceWith", { name }), t(`read.hint.${model || "paddle"}`)]),
     ["sarvam", ai.pageReader({ engine: "sarvam" }), t("read.sarvam"), null],
   ];
+  const pageLang = last?.lang || readOpts().lang;
   const chosen = ai.pageReader();
   if (chosen.engine === "vision") ways.push(["vision", chosen, [chosen.name, chosen.model].filter(Boolean).join(" · "), t("feat.ocr.vision", { name: chosen.name })]);
-  ways[2][3] = ways[2][1].ready ? t("read.sarvamHint", { cost: readCost(1) }) : t("read.sarvamNoKey");
+  const sarvamWay = ways.find(([v]) => v === "sarvam");
+  sarvamWay[3] = sarvamWay[1].ready ? t("read.sarvamHint", { cost: readCost(1) }) : t("read.sarvamNoKey");
+  const fit = fitReaders(
+    ways.map(([value, , label, hint]) => ({ value, label: value === used ? `${label} · ${t("read.usedNow")}` : label, hint })),
+    { lang: pageLang, pages: 1, figures: S().scan?.check?.figure?.includes(n) ? 1 : 0, sarvamReady: sarvamWay[1].ready, avoid: used },
+  );
   const answer = await ask({
     title: t("read.pageTitle", { n }),
-    choices: ways.map(([value, , label, hint]) => ({ value, label: value === used ? `${label} · ${t("read.usedNow")}` : label, hint })),
-    choice: ways.map(([v]) => v).find((v) => v !== used),
+    choices: fit,
+    choice: fit.find((c) => c.recommended)?.value || ways.map(([v]) => v).find((v) => v !== used),
     select: { for: (c) => c.startsWith("device"), label: t("read.lang"), options: [["auto", t("read.langAuto")], ...ocrLanguages(currentLocale())], value: readOpts().lang },
     ok: t("read.go"),
   });

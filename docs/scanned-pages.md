@@ -43,6 +43,14 @@ button in the top bar shows how it's going.
   languages (Kannada, Malayalam, Bengali, Gujarati, Punjabi, Odia, Hebrew, ...)
   are read with Tesseract by themselves.
 - **On this device with Tesseract**: faster on clean pages, much weaker on poor scans.
+- **On this device with IBM Docling** ([Granite-Docling 258M](https://huggingface.co/ibm-granite/granite-docling-258M)
+  through Transformers.js): finds headings and keeps tables as rows. English and
+  other Latin-script languages, Chinese, Japanese and Arabic. It downloads about
+  1.3 GB once and takes a few minutes a page, so it needs a computer with 8 GB
+  of memory or more. Only the full-precision weights are used: the smaller
+  (quantized) ones invented or repeated text in tests. A reading that loops or
+  is only numbers counts as unclear. Pages in other languages, or a failed
+  download, go on to PaddleOCR or Tesseract.
 - **Sarvam AI** (Document AI).
 - Any **OpenAI-compatible** connection, with a model that can see images
   (OpenAI, OpenRouter, a local Ollama, ...).
@@ -69,8 +77,22 @@ An OpenAI-compatible model gets one picture per page and costs what that service
 charges. It returns text without places on the page, so its text lies over the
 page as one block.
 
-The dialog picks the device for text pages and Document AI when most pages are
-pictures or tables (if a Sarvam key is set). The language list defaults to the
+### Which one is suggested
+
+Every dialog that asks how to read marks one way **Recommended** and says why,
+from the pages and from this computer (memory and processor cores, where the
+browser tells them):
+
+1. Most pages have tables or pictures, and a Sarvam key is set: Sarvam.
+2. Most pages have tables, the computer is powerful (8+ cores, 8 GB+), and the
+   language is one Docling reads: IBM Docling.
+3. A small device (under 4 GB or 4 cores): Tesseract, the lightest.
+4. PaddleOCR has a model for the language: PaddleOCR.
+5. It has none (Kannada, Bengali, …): Tesseract, or Sarvam when a key is set.
+
+Ways that can't run are shown but can't be picked, with the reason ("Not
+available for Kannada", "Needs at least 8 GB of memory"). When a page is read
+again, the way it was read last time is not the suggestion. The language list defaults to the
 book's language, or Hindi for an old-font book whose language is English.
 
 ## When a page is sent
@@ -120,6 +142,6 @@ halfway keeps what was read.
 Every page that was read has a badge in its top corner, with two things in it:
 
 - **Show OCR text** / **Show original page**: switch between the page as it is in the file (the default) and the text that was read, drawn over the page. In both, selecting a passage of a scanned page gives the read words.
-- **OCR with another method…**: read that one page again with PaddleOCR, Tesseract, Sarvam Document AI or the model that sees images chosen in Settings → Features. The text already there stays until the new one arrives, so nothing is lost if it fails.
+- **OCR with another method…**: read that one page again with PaddleOCR, Tesseract, IBM Docling, Sarvam Document AI or the model that sees images chosen in Settings → Features. The text already there stays until the new one arrives, so nothing is lost if it fails.
 
 On a page that couldn't be read clearly, the badge offers the second only.

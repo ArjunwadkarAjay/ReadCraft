@@ -36,10 +36,12 @@ export default defineConfig({
   // PaddleOCR runs in its own worker (see src/reader/paddle.js and paddleStub.js).
   // It finds the worker beside its own file, which pre-bundling would move.
   resolve: {
-    alias: {
-      "@techstark/opencv-js": resolve(import.meta.dirname, "src/reader/paddleStub.js"),
-      "onnxruntime-web": resolve(import.meta.dirname, "src/reader/paddleStub.js"),
-    },
+    // Exact names only: IBM Docling (Transformers.js) needs the real
+    // onnxruntime-web/webgpu, which it carries in its own node_modules.
+    alias: [
+      { find: /^@techstark\/opencv-js$/, replacement: resolve(import.meta.dirname, "src/reader/paddleStub.js") },
+      { find: /^onnxruntime-web$/, replacement: resolve(import.meta.dirname, "src/reader/paddleStub.js") },
+    ],
   },
   optimizeDeps: { exclude: ["@paddleocr/paddleocr-js"], include: ["@paddleocr/paddleocr-js > js-yaml", "@paddleocr/paddleocr-js > clipper-lib"] },
   build: {

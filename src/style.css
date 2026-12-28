@@ -1709,3 +1709,7 @@ dialog.palette::backdrop { overflow: hidden; overscroll-behavior: contain; }
   .stage:has(.find-bar) .now-reading { top: 66px; }
   .stage:has(.find-bar):has(.now-reading) .scan-notice { top: 118px; }
 }
+
+/* "Recommended" on the way to read that suits this computer and these pages */
+.choice-tag { margin-inline-start: 8px; padding: 1px 8px; border-radius: 99px; background: var(--accent-soft, rgba(37, 99, 235, 0.12)); color: var(--accent); font: 600 0.7rem/1.6 var(--font, system-ui); font-style: normal; vertical-align: 1px; }
+.choice small.choice-why { color: var(--accent); }

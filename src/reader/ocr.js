@@ -52,6 +52,9 @@ function nameOf(code, locale) {
 
 // [code, label] for a select: the book's language first, then Indian
 // languages, then the rest by name.
+// A Tesseract code's name in the app's language.
+export const ocrLangName = (code, locale = "en") => (CODES[code] ? nameOf(code, locale) : code);
+
 export function ocrLanguages(locale = "en", first) {
   const all = Object.keys(CODES).map((c) => [c, nameOf(c, locale)]);
   const rank = (c) => (c === first ? 0 : INDIAN.includes(c) ? 1 + INDIAN.indexOf(c) / 100 : 2);
@@ -78,6 +81,8 @@ const SCRIPTS = {
   Syriac: ["syr"], Thaana: ["div"], Cherokee: ["chr"], Canadian_Aboriginal: ["iku"],
 };
 const NON_LATIN = new Set(Object.values(SCRIPTS).flat());
+// The writing system of a Tesseract language code.
+export const scriptOf = (lang) => (NON_LATIN.has(lang) ? Object.keys(SCRIPTS).find((k) => SCRIPTS[k].includes(lang)) : "Latin");
 
 // Find which writing system pages are in (Tesseract's script detection, which
 // needs no language model), then the language for it: the book's own if it is
@@ -121,17 +126,32 @@ async function findLang(pdf, pageNums, hint, signal) {
 // Read pages (1-based) of an open pdf.js document. onProgress(done, total, pct)
 // reports pages, and the download while a model loads; onPages({ n: result })
 // gets each page as it's read.
-// engine: "paddle" | "tesseract". lang: a Tesseract code, or "auto" with hint
+// engine: "paddle" | "tesseract" | "docling". lang: a Tesseract code, or "auto" with hint
 // (the book's language) to detect it. onEngine(engine): who is reading in the end.
 export async function ocrPages(pdf, pageNums, { engine = "paddle", lang = "eng", hint, signal, onProgress, onPages, onEngine } = {}) {
   if (!lang || lang === "auto") lang = await findLang(pdf, pageNums, hint, signal);
-  const model = engine === "paddle" && paddleModelFor(lang);
   const out = {};
-  let left = pageNums;
+  // IBM Docling, for the languages it reads; what it can't read goes on to PaddleOCR or Tesseract.
+  if (engine === "docling") {
+    const { doclingPages, doclingReads } = await import("./docling.js");
+    if (doclingReads(lang)) {
+      onEngine?.("docling");
+      try {
+        await doclingPages(pdf, pageNums, { lang, signal, onProgress, onPages, out });
+        return out;
+      } catch (e) {
+        if (signal?.aborted || e.name === "AbortError") throw e;
+        console.warn("Docling stopped; reading with PaddleOCR or Tesseract", e);
+      }
+    }
+    engine = "paddle";
+  }
+  const model = engine === "paddle" && paddleModelFor(lang);
+  let left = pageNums.filter((n) => !out[n]);
   onEngine?.(model ? "paddle" : "tesseract");
   if (model) {
     try {
-      await paddlePages(pdf, pageNums, { model, lang, signal, onProgress, onPages, out });
+      await paddlePages(pdf, left, { model, lang, signal, onProgress, onPages, out });
       return out;
     } catch (e) {
       if (signal?.aborted || e.name === "AbortError") throw e;

@@ -56,7 +56,7 @@ export const CAPABILITIES = {
 // The routing value for "on this device" (features with device: true above).
 export const DEVICE = "device";
 // What reads pages on this device, by routing.ocr.model ("" is the default).
-export const DEVICE_ENGINES = { "": "PaddleOCR", tesseract: "Tesseract" };
+export const DEVICE_ENGINES = { "": "PaddleOCR", tesseract: "Tesseract", docling: "IBM Docling" };
 
 const PUTER = { id: "puter", type: "puter", name: "Puter", apiKey: "", baseUrl: "" };
 

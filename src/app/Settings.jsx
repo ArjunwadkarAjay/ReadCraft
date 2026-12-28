@@ -12,7 +12,7 @@ import { storageKind, local } from "../storage/local.js";
 import { formatBytes, hue } from "../ui/dom.js";
 import { app, busy, confirmAsk, openMenu, toast, useStore } from "./store.js";
 import { useBusy, useSettings } from "./hooks.js";
-import { clearAll, exportBackup, importBackup, setPageText } from "./actions.js";
+import { clearAll, exportBackup, fitReaders, importBackup, setPageText } from "./actions.js";
 import { StorageConnections } from "./Connect.jsx";
 import { Modal } from "./Overlays.jsx";
 import { Btn, Field, Icon, IconBtn, LangOptions, Switch } from "./ui.jsx";
@@ -297,9 +297,9 @@ export function FeatureRow({ cap, meta, s, setR, onProviders = () => app.set({ s
               setR({ connection, model: MODEL_HINTS[ty]?.[cap]?.[0] || "", ...(cap === "tts" ? { voice: VOICE_HINTS[ty]?.[0] || "" } : {}) });
             }}
           >
-            {meta.device ? Object.entries(DEVICE_ENGINES).map(([m, name]) => (
-              <option key={m} value={`${DEVICE}:${m}`}>
-                {t("read.deviceWith", { name })}
+            {meta.device ? fitReaders(Object.entries(DEVICE_ENGINES).map(([m, name]) => ({ value: `device:${m}`, label: t("read.deviceWith", { name }) })), { lang: s.reading.pageRead?.lang }).map((c) => (
+              <option key={c.value} value={`${DEVICE}:${c.value.slice(7)}`} disabled={c.disabled} title={c.why || c.hint || undefined}>
+                {c.recommended ? `${c.label} · ${t("read.recommended")}` : c.disabled ? `${c.label} · ${c.hint}` : c.label}
               </option>
             )) : <option value="">{t("feat.off")}</option>}
             {ready.map((c) => (

@@ -95,7 +95,11 @@ export function AskDialog() {
                 <label key={c.value} className={`choice${choice === c.value ? " on" : ""}${c.disabled ? " disabled" : ""}`} data-choice={c.value}>
                   <input type="radio" name="ask-choice" value={c.value} checked={choice === c.value} disabled={c.disabled} onChange={() => setChoice(c.value)} />
                   <span>
-                    <strong>{c.label}</strong>
+                    <strong>
+                      {c.label}
+                      {c.recommended && <em className="choice-tag">{t("read.recommended")}</em>}
+                    </strong>
+                    {c.why && <small className="choice-why">{c.why}</small>}
                     {c.hint && <small>{c.hint}</small>}
                   </span>
                 </label>
