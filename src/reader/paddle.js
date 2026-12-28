@@ -13,26 +13,51 @@ const CACHE = "readcraft-paddleocr";
 // The version the package's worker was built with (see its dist/index.mjs).
 const WASM = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.3/dist/";
 
-async function download(url, onBytes, signal) {
+// A file dropped on the way, or a busy server, shouldn't cost the book its
+// better reader: try again, twice, before ocr.js turns to Tesseract.
+export async function again(fn, signal, waits = [1500, 4000]) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn(i);
+    } catch (e) {
+      if (i >= waits.length || signal?.aborted || e.name === "AbortError" || e.final) throw e;
+      console.info("PaddleOCR: trying again after", e?.message || e);
+      await new Promise((r) => setTimeout(r, waits[i]));
+      signal?.throwIfAborted();
+    }
+  }
+}
+
+// size: what the whole file must be. A copy cut short is never kept or used.
+async function download(url, { size, onBytes, signal }) {
   const store = await globalThis.caches?.open(CACHE).catch(() => null);
   const hit = await store?.match(url);
-  if (hit) return new Uint8Array(await hit.arrayBuffer());
-  let res = await fetch(url, { signal });
-  if (res.status === 429 || res.status >= 500) {
-    // Hugging Face is busy: one more try before ocr.js turns to Tesseract.
-    await new Promise((r) => setTimeout(r, 4000));
-    res = await fetch(url, { signal });
+  if (hit) {
+    const kept = new Uint8Array(await hit.arrayBuffer());
+    if (!size || kept.length === size) return kept;
+    await store.delete(url);
   }
-  if (!res.ok) throw new Error(`PaddleOCR model: HTTP ${res.status}`);
-  const chunks = [];
-  const reader = res.body.getReader();
-  for (let r = await reader.read(); !r.done; r = await reader.read()) {
-    chunks.push(r.value);
-    onBytes?.(r.value.length);
-  }
-  const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
-  await store?.put(url, new Response(bytes)).catch(() => {}); // no room: downloaded again next time
-  return bytes;
+  return again(async () => {
+    const res = await fetch(url, { signal });
+    if (!res.ok) throw Object.assign(new Error(`PaddleOCR model: HTTP ${res.status}`), { final: res.status < 500 && res.status !== 429 });
+    const chunks = [];
+    let got = 0;
+    try {
+      const reader = res.body.getReader();
+      for (let r = await reader.read(); !r.done; r = await reader.read()) {
+        chunks.push(r.value);
+        got += r.value.length;
+        onBytes?.(r.value.length);
+      }
+      if (size && got !== size) throw new Error(`PaddleOCR model: ${got} of ${size} bytes`);
+    } catch (e) {
+      onBytes?.(-got); // starts over
+      throw e;
+    }
+    const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+    await store?.put(url, new Response(bytes)).catch(() => {}); // no room: downloaded again next time
+    return bytes;
+  }, signal);
 }
 
 // The engine takes a model as one .tar holding these files.
@@ -65,7 +90,7 @@ export async function startPaddle(key, { onDownload, signal } = {}) {
     import("@paddleocr/paddleocr-js"),
     ...models.map(async (m) => {
       const base = `${HOST}/${m.name}_onnx/resolve/${m.rev}`;
-      const [onnx, yml] = await Promise.all([download(`${base}/inference.onnx`, onBytes, signal), download(`${base}/inference.yml`, null, signal)]);
+      const [onnx, yml] = await Promise.all([download(`${base}/inference.onnx`, { size: m.bytes, onBytes, signal }), download(`${base}/inference.yml`, { signal })]);
       return tar([["inference.onnx", onnx], ["inference.yml", yml]]);
     }),
   ]);
@@ -87,7 +112,8 @@ export async function startPaddle(key, { onDownload, signal } = {}) {
     }
   };
   // "auto" is the graphics card (WebGPU) when there is one, else the processor.
-  let ocr = await start("auto");
+  // Its own files come from jsDelivr as it starts, so that is tried again too.
+  let ocr = await again((i) => start(i < 2 ? "auto" : "wasm"), signal);
   let onCpu = false;
   const predict = async (blob) => (await ocr.predict(blob, { textDetLimitSideLen: 1600, textDetLimitType: "max" }))[0];
   return {

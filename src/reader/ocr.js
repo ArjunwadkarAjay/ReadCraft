@@ -108,13 +108,23 @@ export async function detectLang(pdf, pageNums, hint) {
 // is offered to Document AI instead: wrong text is worse than none.
 export const CLEAR_ENOUGH = 55;
 
+// A wrong guess means a whole book read with the wrong letters: when the check
+// itself fails (its files didn't arrive), try it once more.
+async function findLang(pdf, pageNums, hint, signal) {
+  const { again } = await import("./paddle.js");
+  return again(() => detectLang(pdf, pageNums, hint), signal, [1500]).catch((e) => {
+    if (signal?.aborted) throw e;
+    return hint || "eng";
+  });
+}
+
 // Read pages (1-based) of an open pdf.js document. onProgress(done, total, pct)
 // reports pages, and the download while a model loads; onPages({ n: result })
 // gets each page as it's read.
 // engine: "paddle" | "tesseract". lang: a Tesseract code, or "auto" with hint
 // (the book's language) to detect it. onEngine(engine): who is reading in the end.
 export async function ocrPages(pdf, pageNums, { engine = "paddle", lang = "eng", hint, signal, onProgress, onPages, onEngine } = {}) {
-  if (!lang || lang === "auto") lang = await detectLang(pdf, pageNums, hint).catch(() => hint || "eng");
+  if (!lang || lang === "auto") lang = await findLang(pdf, pageNums, hint, signal);
   const model = engine === "paddle" && paddleModelFor(lang);
   const out = {};
   let left = pageNums;
